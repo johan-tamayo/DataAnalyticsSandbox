@@ -1,10 +1,26 @@
 /**
  * Custom hooks for session API operations
  */
+import { useQuery } from "@tanstack/react-query";
 import { $api, queryClient } from "@/lib/api/query-client";
 import { toast } from "sonner";
-import { Session, CreateSessionInput, UpdateSessionInput } from "@/types/session";
+import { Session, RecentSession, CreateSessionInput, UpdateSessionInput } from "@/types/session";
 import { QueryResult } from "@/types/common";
+
+const API_URL = process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000";
+
+export function useRecentSessions(limit = 10): QueryResult<RecentSession[]> {
+  const { data, isLoading, error } = useQuery<RecentSession[]>({
+    queryKey: ["get", "/api/sessions/recent", limit],
+    queryFn: async () => {
+      const res = await fetch(`${API_URL}/api/sessions/recent?limit=${limit}`);
+      if (!res.ok) throw new Error("Failed to fetch recent sessions");
+      return res.json();
+    },
+  });
+
+  return { data, isLoading, error: error as Error | null };
+}
 
 export function useSessions(projectId: string): QueryResult<Session[]> {
   const { data, isLoading, error } = $api.useQuery("get", "/api/projects/{project_id}/sessions", {
@@ -23,11 +39,15 @@ export function useSession(sessionId: string): QueryResult<Session> {
 }
 
 export function useSessionMutations() {
+  const invalidateRecentSessions = () =>
+    queryClient.invalidateQueries({ queryKey: ["get", "/api/sessions/recent"] });
+
   const createSessionMutation = $api.useMutation("post", "/api/projects/{project_id}/sessions", {
     onSuccess: () => {
       queryClient.invalidateQueries({
         queryKey: ["get", "/api/projects/{project_id}/sessions"],
       });
+      invalidateRecentSessions();
       toast.success("Session created successfully");
     },
     onError: (error: unknown) => {
@@ -44,6 +64,7 @@ export function useSessionMutations() {
       queryClient.invalidateQueries({
         queryKey: ["get", "/api/sessions/{session_id}"],
       });
+      invalidateRecentSessions();
       toast.success("Session updated successfully");
     },
     onError: (error: unknown) => {
@@ -57,6 +78,7 @@ export function useSessionMutations() {
       queryClient.invalidateQueries({
         queryKey: ["get", "/api/projects/{project_id}/sessions"],
       });
+      invalidateRecentSessions();
       toast.success("Session deleted successfully");
     },
     onError: (error: unknown) => {

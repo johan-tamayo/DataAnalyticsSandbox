@@ -11,12 +11,50 @@ from sqlalchemy.orm import selectinload
 
 from app.db import get_db
 from app.models import Session, Project, Message, UploadedFile, Artifact
-from app.schemas.session import SessionCreate, SessionUpdate, SessionResponse, SessionDetailResponse
+from app.schemas.session import (
+    SessionCreate,
+    SessionUpdate,
+    SessionResponse,
+    SessionDetailResponse,
+    RecentSessionResponse,
+)
 from app.services.storage import storage_service
 
 logger = logging.getLogger(__name__)
 
 router = APIRouter()
+
+
+@router.get(
+    "/sessions/recent",
+    response_model=List[RecentSessionResponse],
+    summary="List recent sessions",
+    description="Get the most recently updated sessions across all projects",
+)
+async def list_recent_sessions(
+    limit: int = 10, db: AsyncSession = Depends(get_db)
+) -> List[RecentSessionResponse]:
+    """List recent sessions across all projects, ordered by updated_at descending"""
+    result = await db.execute(
+        select(Session, Project.name.label("project_name"))
+        .join(Project, Session.project_id == Project.id)
+        .order_by(Session.updated_at.desc())
+        .limit(limit)
+    )
+    rows = result.all()
+
+    return [
+        RecentSessionResponse(
+            id=session.id,
+            project_id=session.project_id,
+            name=session.name,
+            description=session.description,
+            created_at=session.created_at,
+            updated_at=session.updated_at,
+            project_name=project_name,
+        )
+        for session, project_name in rows
+    ]
 
 
 @router.post(

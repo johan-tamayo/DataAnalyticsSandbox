@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect } from "react";
+import { useEffect, useRef } from "react";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import {
@@ -49,11 +49,17 @@ export function ProjectFormDialog({
     defaultValues: initialData,
   });
 
+  const initialDataRef = useRef(initialData);
+
+  useEffect(() => {
+    initialDataRef.current = initialData;
+  });
+
   useEffect(() => {
     if (open) {
-      form.reset(initialData);
+      form.reset(initialDataRef.current);
     }
-  }, [open, initialData, form]);
+  }, [open, form]);
 
   const handleSubmit = (data: ProjectFormData) => {
     onSubmit(data);
@@ -71,13 +77,13 @@ export function ProjectFormDialog({
           </DialogDescription>
         </DialogHeader>
         <Form {...form}>
-          <form onSubmit={form.handleSubmit(handleSubmit)} className="space-y-4 py-4">
+          <form onSubmit={form.handleSubmit(handleSubmit)} className="space-y-4 pt-4">
             <FormField
               control={form.control}
               name="name"
               render={({ field }) => (
                 <FormItem>
-                  <FormLabel>Name</FormLabel>
+                  <FormLabel required>Name</FormLabel>
                   <FormControl>
                     <Input placeholder="My Data Analysis Project" {...field} />
                   </FormControl>

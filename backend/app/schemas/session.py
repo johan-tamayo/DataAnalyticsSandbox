@@ -46,3 +46,9 @@ class SessionDetailResponse(SessionResponse):
     artifact_count: int = Field(0, description="Number of artifacts generated")
 
     model_config = {"from_attributes": True}
+
+
+class RecentSessionResponse(SessionResponse):
+    """Schema for recent session response with project name"""
+
+    project_name: str = Field(..., description="Parent project name")
