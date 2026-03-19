@@ -64,7 +64,7 @@ export function VersionCompareDialog({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-w-lg">
+      <DialogContent className="sm:max-w-xl">
         <DialogHeader>
           <DialogTitle>Compare Versions</DialogTitle>
           <DialogDescription>See what changed between two snapshots.</DialogDescription>
