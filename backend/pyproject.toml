@@ -23,7 +23,7 @@ psycopg2-binary = "^2.9.9"
 openai = "^1.12.0"
 
 # Sandbox
-e2b = "^2.15.0"
+e2b-code-interpreter = "^1.0.2"
 
 # File Storage
 httpx = "^0.27.0"

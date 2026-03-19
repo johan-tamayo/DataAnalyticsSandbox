@@ -1,0 +1,449 @@
+"""E2B sandbox service for secure code execution"""
+
+import asyncio
+import logging
+import base64
+import ssl
+import os
+from typing import Dict, List, Optional, Any
+import warnings
+
+# CRITICAL: Set environment variables BEFORE any imports that use SSL
+# This disables SSL verification globally for this process
+os.environ['PYTHONHTTPSVERIFY'] = '0'
+os.environ['CURL_CA_BUNDLE'] = ''
+os.environ['REQUESTS_CA_BUNDLE'] = ''
+
+# Disable SSL warnings for development (similar to LLM and Storage services)
+# WARNING: Only use this in development environments
+warnings.filterwarnings('ignore', message='Unverified HTTPS request')
+import urllib3
+urllib3.disable_warnings(urllib3.exceptions.InsecureRequestWarning)
+
+# Monkey-patch ssl module BEFORE any imports
+_original_create_default_context = ssl.create_default_context
+
+def _create_unverified_context(*args, **kwargs):
+    """Create SSL context with verification disabled"""
+    context = _original_create_default_context(*args, **kwargs)
+    context.check_hostname = False
+    context.verify_mode = ssl.CERT_NONE
+    return context
+
+ssl.create_default_context = _create_unverified_context
+ssl._create_default_https_context = _create_unverified_context
+
+# Patch httpx BEFORE importing E2B
+import httpx
+
+_original_httpx_client_init = httpx.Client.__init__
+_original_httpx_async_client_init = httpx.AsyncClient.__init__
+
+def _patched_client_init(self, *args, **kwargs):
+    """Ensure verify=False for all httpx.Client instances"""
+    kwargs['verify'] = False
+    return _original_httpx_client_init(self, *args, **kwargs)
+
+def _patched_async_client_init(self, *args, **kwargs):
+    """Ensure verify=False for all httpx.AsyncClient instances"""
+    kwargs['verify'] = False
+    return _original_httpx_async_client_init(self, *args, **kwargs)
+
+httpx.Client.__init__ = _patched_client_init
+httpx.AsyncClient.__init__ = _patched_async_client_init
+
+# NOW import E2B with all patches active
+from e2b_code_interpreter import Sandbox
+from e2b_code_interpreter.models import Execution, Result
+
+from app.config import settings
+
+logger = logging.getLogger(__name__)
+
+
+class SandboxError(Exception):
+    """Base exception for sandbox errors"""
+    pass
+
+
+class ExecutionTimeoutError(SandboxError):
+    """Raised when code execution exceeds timeout"""
+    pass
+
+
+class SandboxService:
+    """Service for executing Python code in isolated E2B sandbox environment"""
+
+    def __init__(self):
+        """Initialize the sandbox service"""
+        self.api_key = settings.e2b_api_key
+        self.max_execution_time = settings.max_execution_time_seconds
+        self._sandbox: Optional[Sandbox] = None
+        
+        if not self.api_key:
+            logger.warning("E2B_API_KEY not configured")
+
+    async def create_sandbox(self) -> Sandbox:
+        """
+        Create a new E2B sandbox instance with pre-installed packages.
+        
+        Returns:
+            Sandbox instance
+            
+        Raises:
+            ValueError: If API key is not configured
+            SandboxError: If sandbox creation fails
+        """
+        if not self.api_key:
+            raise ValueError("E2B API key not configured")
+
+        try:
+            loop = asyncio.get_event_loop()
+            sandbox = await loop.run_in_executor(
+                None,
+                lambda: Sandbox(api_key=self.api_key, timeout=self.max_execution_time)
+            )
+            
+            self._sandbox = sandbox
+            sandbox_id = sandbox.sandbox_id if hasattr(sandbox, 'sandbox_id') else 'unknown'
+            logger.info(f"Sandbox created successfully: {sandbox_id}")
+            
+            return sandbox
+
+        except Exception as e:
+            logger.error(f"Failed to create sandbox: {str(e)}")
+            raise SandboxError(f"Sandbox creation failed: {str(e)}")
+
+    async def upload_file_to_sandbox(
+        self,
+        sandbox: Sandbox,
+        file_content: bytes,
+        filename: str,
+        destination_path: Optional[str] = None,
+    ) -> str:
+        """
+        Upload a file to the sandbox filesystem.
+        
+        Args:
+            sandbox: The sandbox instance
+            file_content: File content as bytes
+            filename: Name of the file
+            destination_path: Optional destination path in sandbox (defaults to /home/user/)
+            
+        Returns:
+            Path to the uploaded file in the sandbox
+            
+        Raises:
+            SandboxError: If upload fails
+        """
+        try:
+            # Default path in E2B sandbox
+            if destination_path is None:
+                destination_path = f"/home/user/{filename}"
+            elif not destination_path.startswith("/"):
+                destination_path = f"/home/user/{destination_path}"
+
+            # Write file to sandbox
+            loop = asyncio.get_event_loop()
+            await loop.run_in_executor(
+                None,
+                lambda: sandbox.files.write(destination_path, file_content)
+            )
+            
+            logger.info(f"File uploaded to sandbox: {destination_path}")
+            return destination_path
+
+        except Exception as e:
+            logger.error(f"Failed to upload file to sandbox: {str(e)}")
+            raise SandboxError(f"File upload failed: {str(e)}")
+
+    async def execute_code(
+        self,
+        sandbox: Sandbox,
+        code: str,
+        timeout: Optional[int] = None,
+    ) -> Dict[str, Any]:
+        """
+        Execute Python code in the sandbox.
+        
+        Args:
+            sandbox: The sandbox instance
+            code: Python code to execute
+            timeout: Optional timeout in seconds (uses default if not specified)
+            
+        Returns:
+            Dictionary containing execution results, stdout, stderr, and artifacts
+                
+        Raises:
+            ExecutionTimeoutError: If execution exceeds timeout
+            SandboxError: If execution fails
+        """
+        if timeout is None:
+            timeout = self.max_execution_time
+
+        try:
+            loop = asyncio.get_event_loop()
+            execution: Execution = await loop.run_in_executor(
+                None,
+                lambda: sandbox.run_code(code, timeout=timeout)
+            )
+            
+            stdout_output = []
+            stderr_output = []
+            artifacts = []
+            error_message = None
+
+            # Collect stdout/stderr from logs
+            if hasattr(execution, 'logs') and execution.logs:
+                if hasattr(execution.logs, 'stdout') and execution.logs.stdout:
+                    stdout_output.extend(execution.logs.stdout)
+                if hasattr(execution.logs, 'stderr') and execution.logs.stderr:
+                    stderr_output.extend(execution.logs.stderr)
+
+            # Process execution results
+            if hasattr(execution, 'results') and execution.results:
+                for result in execution.results:
+                    if hasattr(result, 'text') and result.text:
+                        stdout_output.append(result.text)
+                    
+                    if hasattr(result, 'png') and result.png:
+                        artifacts.append({
+                            'type': 'image/png',
+                            'data': result.png,
+                            'format': 'png'
+                        })
+                    
+                    if hasattr(result, 'svg') and result.svg:
+                        artifacts.append({
+                            'type': 'image/svg+xml',
+                            'data': result.svg,
+                            'format': 'svg'
+                        })
+                    
+                    if hasattr(result, 'html') and result.html:
+                        artifacts.append({
+                            'type': 'text/html',
+                            'data': result.html,
+                            'format': 'html'
+                        })
+                    
+                    if hasattr(result, 'json') and result.json:
+                        artifacts.append({
+                            'type': 'application/json',
+                            'data': result.json,
+                            'format': 'json'
+                        })
+
+            # Check for errors
+            if hasattr(execution, 'error') and execution.error:
+                error_message = str(execution.error.value) if hasattr(execution.error, 'value') else str(execution.error)
+                stderr_output.append(error_message)
+
+            # Get text result
+            if hasattr(execution, 'text') and execution.text:
+                stdout_output.append(execution.text)
+
+            # Combine outputs
+            stdout_str = '\n'.join(str(s) for s in stdout_output if s)
+            stderr_str = '\n'.join(str(s) for s in stderr_output if s)
+
+            success = error_message is None
+            logger.info(f"Code execution completed: {'success' if success else 'with errors'}, {len(artifacts)} artifacts")
+
+            return {
+                'success': success,
+                'stdout': stdout_str,
+                'stderr': stderr_str,
+                'error': error_message,
+                'results': execution.results if hasattr(execution, 'results') and execution.results else [],
+                'artifacts': artifacts,
+                'execution_time': None,
+            }
+
+        except asyncio.TimeoutError:
+            raise ExecutionTimeoutError(f"Code execution exceeded timeout of {timeout} seconds")
+        except Exception as e:
+            logger.error(f"Code execution failed: {str(e)}")
+            raise SandboxError(f"Code execution failed: {str(e)}")
+
+    async def extract_file_from_sandbox(
+        self,
+        sandbox: Sandbox,
+        file_path: str,
+    ) -> bytes:
+        """
+        Extract a file from the sandbox filesystem.
+        
+        Args:
+            sandbox: The sandbox instance
+            file_path: Path to the file in the sandbox
+            
+        Returns:
+            File content as bytes
+            
+        Raises:
+            SandboxError: If file extraction fails
+        """
+        try:
+            loop = asyncio.get_event_loop()
+            file_content = await loop.run_in_executor(
+                None,
+                lambda: sandbox.files.read(file_path)
+            )
+            
+            logger.info(f"File extracted from sandbox: {file_path}")
+            
+            # Convert to bytes if it's a string
+            if isinstance(file_content, str):
+                return file_content.encode('utf-8')
+            return file_content
+
+        except Exception as e:
+            logger.error(f"Failed to extract file from sandbox: {str(e)}")
+            raise SandboxError(f"File extraction failed: {str(e)}")
+
+    async def list_sandbox_files(
+        self,
+        sandbox: Sandbox,
+        directory: str = "/home/user",
+    ) -> List[str]:
+        """
+        List files in a sandbox directory.
+        
+        Args:
+            sandbox: The sandbox instance
+            directory: Directory path to list
+            
+        Returns:
+            List of filenames
+            
+        Raises:
+            SandboxError: If listing fails
+        """
+        try:
+            code = f"import os; print('\\n'.join(os.listdir('{directory}')))"
+            
+            loop = asyncio.get_event_loop()
+            execution = await loop.run_in_executor(None, lambda: sandbox.run_code(code))
+            
+            if hasattr(execution, 'error') and execution.error:
+                raise SandboxError(f"Failed to list files: {execution.error}")
+            
+            files = []
+            if hasattr(execution, 'text') and execution.text:
+                files = [f.strip() for f in execution.text.strip().split('\n') if f.strip()]
+            
+            logger.info(f"Listed {len(files)} files in {directory}")
+            return files
+
+        except Exception as e:
+            logger.error(f"Failed to list sandbox files: {str(e)}")
+            raise SandboxError(f"File listing failed: {str(e)}")
+
+    async def close_sandbox(self, sandbox: Sandbox) -> None:
+        """
+        Close and cleanup a sandbox instance.
+        
+        Args:
+            sandbox: The sandbox instance to close
+        """
+        try:
+            if sandbox:
+                loop = asyncio.get_event_loop()
+                await loop.run_in_executor(None, sandbox.close)
+                logger.info("Sandbox closed successfully")
+                
+                if self._sandbox == sandbox:
+                    self._sandbox = None
+
+        except Exception as e:
+            logger.error(f"Error closing sandbox: {str(e)}")
+
+    async def execute_code_with_files(
+        self,
+        code: str,
+        files: Optional[Dict[str, bytes]] = None,
+        timeout: Optional[int] = None,
+    ) -> Dict[str, Any]:
+        """
+        Convenience method to create sandbox, upload files, execute code, and cleanup.
+        
+        Args:
+            code: Python code to execute
+            files: Dictionary of filename -> file content (bytes)
+            timeout: Optional timeout in seconds
+            
+        Returns:
+            Execution result dictionary
+            
+        Raises:
+            SandboxError: If any step fails
+        """
+        sandbox = None
+        try:
+            sandbox = await self.create_sandbox()
+            
+            if files:
+                for filename, content in files.items():
+                    await self.upload_file_to_sandbox(sandbox, content, filename)
+                logger.info(f"Uploaded {len(files)} files to sandbox")
+            
+            return await self.execute_code(sandbox, code, timeout)
+
+        finally:
+            if sandbox:
+                await self.close_sandbox(sandbox)
+
+    def decode_artifact_data(self, artifact: Dict[str, Any]) -> bytes:
+        """
+        Decode artifact data from base64 if necessary.
+        
+        Args:
+            artifact: Artifact dictionary with 'data' and 'type' fields
+            
+        Returns:
+            Decoded artifact data as bytes
+        """
+        data = artifact.get('data', '')
+        artifact_type = artifact.get('type', '')
+        
+        # PNG artifacts are base64 encoded
+        if artifact_type == 'image/png' and isinstance(data, str):
+            try:
+                return base64.b64decode(data)
+            except Exception as e:
+                logger.error(f"Failed to decode base64 artifact: {str(e)}")
+                return data.encode('utf-8') if isinstance(data, str) else data
+        
+        # SVG and HTML are typically strings
+        if isinstance(data, str):
+            return data.encode('utf-8')
+        
+        return data
+
+    def get_artifact_extension(self, artifact: Dict[str, Any]) -> str:
+        """
+        Get file extension for an artifact based on its type.
+        
+        Args:
+            artifact: Artifact dictionary
+            
+        Returns:
+            File extension (e.g., 'png', 'svg', 'html')
+        """
+        artifact_format = artifact.get('format', '')
+        if artifact_format:
+            return artifact_format
+        
+        # Fallback to type mapping
+        type_to_ext = {
+            'image/png': 'png',
+            'image/svg+xml': 'svg',
+            'text/html': 'html',
+            'application/json': 'json',
+        }
+        return type_to_ext.get(artifact.get('type', ''), 'txt')
+
+
+# Create a singleton instance
+sandbox_service = SandboxService()
