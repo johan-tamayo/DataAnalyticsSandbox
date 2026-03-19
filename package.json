@@ -1,0 +1,17 @@
+{
+  "name": "aido-experiment-sandbox",
+  "version": "0.1.0",
+  "private": true,
+  "description": "AIDO Experiment Sandbox - Monorepo with backend and frontend",
+  "scripts": {
+    "prepare": "husky",
+    "lint:backend": "cd backend && poetry run black . && poetry run ruff check --fix .",
+    "lint:frontend": "cd frontend && npm run lint:fix && npm run format",
+    "lint:all": "npm run lint:backend && npm run lint:frontend",
+    "format:all": "npm run lint:all"
+  },
+  "devDependencies": {
+    "husky": "^9.0.11",
+    "lint-staged": "^15.2.2"
+  }
+}

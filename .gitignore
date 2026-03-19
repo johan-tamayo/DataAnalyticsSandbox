@@ -1,0 +1,26 @@
+# Node.js dependencies
+node_modules/
+
+# Husky
+.husky/_
+
+# Package lock files
+package-lock.json
+
+# Environment files
+.env
+.env.local
+.env.*.local
+
+# Logs
+*.log
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+
+# IDE
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
