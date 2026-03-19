@@ -3,7 +3,17 @@
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
-from app.api import health, projects, sessions, files, websocket, versions, messages, artifacts
+from app.api import (
+    health,
+    projects,
+    sessions,
+    files,
+    websocket,
+    versions,
+    messages,
+    artifacts,
+    shared,
+)
 from app.config import settings
 
 # Create FastAPI application
@@ -32,6 +42,7 @@ app.include_router(files.router, prefix=settings.api_prefix, tags=["Files"])
 app.include_router(messages.router, prefix=settings.api_prefix, tags=["Messages"])
 app.include_router(artifacts.router, prefix=settings.api_prefix, tags=["Artifacts"])
 app.include_router(versions.router, prefix=settings.api_prefix, tags=["Versions"])
+app.include_router(shared.router, prefix=settings.api_prefix, tags=["Sharing"])
 app.include_router(websocket.router, prefix=settings.api_prefix, tags=["WebSocket"])
 
 

@@ -7,3 +7,4 @@ export * from "./use-remote-text";
 export * from "./use-merged-artifacts";
 export * from "./use-grouped-messages";
 export * from "./use-versions";
+export * from "./use-shares";

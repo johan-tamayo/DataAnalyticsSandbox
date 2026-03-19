@@ -17,6 +17,7 @@ from app.schemas.version import (
     VersionDetailResponse,
     VersionSnapshotData,
 )
+from app.schemas.shared import ShareCreate, ShareResponse, SharedContentResponse, ForkResponse
 
 __all__ = [
     "ProjectCreate",
@@ -42,4 +43,8 @@ __all__ = [
     "VersionResponse",
     "VersionDetailResponse",
     "VersionSnapshotData",
+    "ShareCreate",
+    "ShareResponse",
+    "SharedContentResponse",
+    "ForkResponse",
 ]

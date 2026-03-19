@@ -15,6 +15,7 @@ interface MessageListProps {
   streamingMessage?: string;
   isStreaming?: boolean;
   onRetryExecution?: (executionId: string) => void;
+  readOnly?: boolean;
 }
 
 function getRetryHandler(
@@ -30,6 +31,7 @@ export function MessageList({
   streamingMessage,
   isStreaming,
   onRetryExecution,
+  readOnly = false,
 }: MessageListProps) {
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const containerRef = useRef<HTMLDivElement>(null);
@@ -66,7 +68,7 @@ export function MessageList({
 
           return (
             <div key={message.id}>
-              <ChatMessage message={message} />
+              <ChatMessage message={message} readOnly={readOnly} />
 
               {msgExecs.map((execution) => (
                 <CodeOutput

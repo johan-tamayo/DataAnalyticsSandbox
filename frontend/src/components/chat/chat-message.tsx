@@ -6,6 +6,7 @@ import { Avatar } from "@/components/ui/avatar";
 import { User, Bot, FileText } from "lucide-react";
 import { CodeBlock } from "./code-block";
 import { TypingIndicator } from "./typing-indicator";
+import { ShareButton } from "./share-button";
 import type { components } from "@/types/api";
 import { format } from "date-fns";
 
@@ -68,9 +69,10 @@ const markdownComponents: Components = {
 interface ChatMessageProps {
   message: MessageResponse;
   isStreaming?: boolean;
+  readOnly?: boolean;
 }
 
-export function ChatMessage({ message, isStreaming = false }: ChatMessageProps) {
+export function ChatMessage({ message, isStreaming = false, readOnly = false }: ChatMessageProps) {
   const isUser = message.role === "user";
 
   const formattedTime = useMemo(() => {
@@ -82,7 +84,7 @@ export function ChatMessage({ message, isStreaming = false }: ChatMessageProps) 
   }, [message.created_at]);
 
   return (
-    <div className={`flex gap-4 mb-6 ${isUser ? "justify-end" : "justify-start"}`}>
+    <div className={`group flex gap-4 mb-6 ${isUser ? "justify-end" : "justify-start"}`}>
       {!isUser && (
         <Avatar className="h-8 w-8 shrink-0 bg-primary/10 flex items-center justify-center">
           <Bot className="h-5 w-5 text-primary" />
@@ -96,6 +98,9 @@ export function ChatMessage({ message, isStreaming = false }: ChatMessageProps) 
             <span className="text-xs text-muted-foreground" suppressHydrationWarning>
               {formattedTime}
             </span>
+          )}
+          {!isUser && !isStreaming && !readOnly && (
+            <ShareButton sessionId={message.session_id} messageId={message.id} />
           )}
         </div>
 
