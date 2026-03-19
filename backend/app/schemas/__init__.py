@@ -2,7 +2,15 @@
 
 from app.schemas.project import ProjectCreate, ProjectUpdate, ProjectResponse
 from app.schemas.session import SessionCreate, SessionResponse, SessionDetailResponse
+from app.schemas.message import MessageCreate, MessageResponse, MessageWithExecutionResponse
 from app.schemas.file import FileUploadResponse, FileResponse
+from app.schemas.execution import (
+    ExecutionCreate,
+    ExecutionUpdate,
+    ExecutionResponse,
+    ExecutionWithArtifactsResponse,
+)
+from app.schemas.artifact import ArtifactCreate, ArtifactResponse, ArtifactDownloadResponse
 from app.schemas.version import VersionCreate, VersionResponse, VersionDetailResponse, VersionSnapshotData
 
 __all__ = [
@@ -12,8 +20,18 @@ __all__ = [
     "SessionCreate",
     "SessionResponse",
     "SessionDetailResponse",
+    "MessageCreate",
+    "MessageResponse",
+    "MessageWithExecutionResponse",
     "FileUploadResponse",
     "FileResponse",
+    "ExecutionCreate",
+    "ExecutionUpdate",
+    "ExecutionResponse",
+    "ExecutionWithArtifactsResponse",
+    "ArtifactCreate",
+    "ArtifactResponse",
+    "ArtifactDownloadResponse",
     "VersionCreate",
     "VersionResponse",
     "VersionDetailResponse",
