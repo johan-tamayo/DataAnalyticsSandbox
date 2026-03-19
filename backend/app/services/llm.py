@@ -22,13 +22,13 @@ class LLMService:
         )
         self.model = settings.openai_model
 
-    async def generate_code(
+    def generate_code(
         self,
         user_message: str,
         conversation_history: List[Dict[str, str]],
         file_context: Optional[List[Dict[str, Any]]] = None,
         stream: bool = False,
-    ) -> str | AsyncIterator[str]:
+    ):
         """
         Generate Python code based on user request and context.
 
@@ -39,14 +39,14 @@ class LLMService:
             stream: Whether to stream the response token-by-token
 
         Returns:
-            Generated code as string, or async iterator if streaming
+            Async iterator if streaming=True, or awaitable string if streaming=False
         """
         messages = self._build_messages(user_message, conversation_history, file_context)
 
         if stream:
             return self._stream_completion(messages)
         else:
-            return await self._complete(messages)
+            return self._complete(messages)
 
     async def _complete(self, messages: List[ChatCompletionMessageParam]) -> str:
         """Get complete response from OpenAI"""
