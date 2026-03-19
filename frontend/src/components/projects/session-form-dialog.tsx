@@ -1,6 +1,6 @@
 "use client";
 
-import * as React from "react";
+import { useEffect } from "react";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import {
@@ -27,6 +27,7 @@ import { sessionFormSchema, SessionFormData } from "@/lib/validations";
 interface SessionFormDialogProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
+  mode: "create" | "edit";
   initialData?: {
     name: string;
     description: string;
@@ -38,6 +39,7 @@ interface SessionFormDialogProps {
 export function SessionFormDialog({
   open,
   onOpenChange,
+  mode,
   initialData = { name: "", description: "" },
   onSubmit,
   isSubmitting = false,
@@ -47,7 +49,7 @@ export function SessionFormDialog({
     defaultValues: initialData,
   });
 
-  React.useEffect(() => {
+  useEffect(() => {
     if (open) {
       form.reset(initialData);
     }
@@ -61,9 +63,11 @@ export function SessionFormDialog({
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent>
         <DialogHeader>
-          <DialogTitle>Create New Session</DialogTitle>
+          <DialogTitle>{mode === "create" ? "Create New Session" : "Edit Session"}</DialogTitle>
           <DialogDescription>
-            Create a new analysis session to start working with data.
+            {mode === "create"
+              ? "Create a new analysis session to start working with data."
+              : "Update your session name and description."}
           </DialogDescription>
         </DialogHeader>
         <Form {...form}>
@@ -103,7 +107,13 @@ export function SessionFormDialog({
                 Cancel
               </Button>
               <Button type="submit" disabled={isSubmitting}>
-                {isSubmitting ? "Creating..." : "Create Session"}
+                {isSubmitting
+                  ? mode === "create"
+                    ? "Creating..."
+                    : "Updating..."
+                  : mode === "create"
+                    ? "Create Session"
+                    : "Update Session"}
               </Button>
             </DialogFooter>
           </form>

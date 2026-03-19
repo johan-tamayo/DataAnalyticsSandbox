@@ -115,7 +115,11 @@ export interface paths {
      * @description Get detailed information about a session including message, file, and artifact counts
      */
     get: operations["get_session_api_sessions__session_id__get"];
-    put?: never;
+    /**
+     * Update session
+     * @description Update an existing session's name or description
+     */
+    put: operations["update_session_api_sessions__session_id__put"];
     post?: never;
     /**
      * Delete session
@@ -816,6 +820,22 @@ export interface components {
        */
       updated_at: string;
     };
+    /**
+     * SessionUpdate
+     * @description Schema for updating a session
+     */
+    SessionUpdate: {
+      /**
+       * Name
+       * @description Session name
+       */
+      name?: string | null;
+      /**
+       * Description
+       * @description Session description
+       */
+      description?: string | null;
+    };
     /** ValidationError */
     ValidationError: {
       /** Location */
@@ -1224,6 +1244,41 @@ export interface operations {
         };
         content: {
           "application/json": components["schemas"]["SessionDetailResponse"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  update_session_api_sessions__session_id__put: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        session_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["SessionUpdate"];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["SessionResponse"];
         };
       };
       /** @description Validation Error */

@@ -1,6 +1,6 @@
 "use client";
 
-import * as React from "react";
+import { use } from "react";
 import { useRouter } from "next/navigation";
 import { AppLayout } from "@/components/layout";
 import { Button } from "@/components/ui/button";
@@ -16,7 +16,7 @@ interface SessionPageProps {
 
 export default function SessionPage({ params }: SessionPageProps) {
   const router = useRouter();
-  const { projectId, sessionId } = React.use(params);
+  const { projectId, sessionId } = use(params);
 
   // Fetch session details
   const { data: session, isLoading } = $api.useQuery("get", "/api/sessions/{session_id}", {

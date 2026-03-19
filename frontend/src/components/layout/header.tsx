@@ -1,6 +1,6 @@
 "use client";
 
-import * as React from "react";
+import { type ReactNode } from "react";
 import { useTheme } from "next-themes";
 import { Button, buttonVariants } from "@/components/ui/button";
 import {
@@ -15,8 +15,8 @@ import { Moon, Sun, Monitor } from "lucide-react";
 interface HeaderProps {
   title?: string;
   description?: string;
-  actions?: React.ReactNode;
-  mobileSidebarToggle?: React.ReactNode;
+  actions?: ReactNode;
+  mobileSidebarToggle?: ReactNode;
 }
 
 export function Header({ title, description, actions, mobileSidebarToggle }: HeaderProps) {

@@ -1,6 +1,6 @@
 "use client";
 
-import * as React from "react";
+import { type MouseEvent } from "react";
 import { useRouter } from "next/navigation";
 import {
   Card,
@@ -35,12 +35,12 @@ export function ProjectCard({ project, onEdit, onDelete }: ProjectCardProps) {
     router.push(`/projects/${project.id}`);
   };
 
-  const handleEdit = (e: React.MouseEvent) => {
+  const handleEdit = (e: MouseEvent) => {
     e.stopPropagation();
     onEdit(project);
   };
 
-  const handleDelete = (e: React.MouseEvent) => {
+  const handleDelete = (e: MouseEvent) => {
     e.stopPropagation();
     onDelete(project.id);
   };

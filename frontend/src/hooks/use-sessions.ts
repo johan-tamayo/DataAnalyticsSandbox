@@ -3,7 +3,7 @@
  */
 import { $api, queryClient } from "@/lib/api/query-client";
 import { toast } from "sonner";
-import { Session, CreateSessionInput } from "@/types/session";
+import { Session, CreateSessionInput, UpdateSessionInput } from "@/types/session";
 import { QueryResult } from "@/types/common";
 
 export function useSessions(projectId: string): QueryResult<Session[]> {
@@ -33,6 +33,22 @@ export function useSessionMutations() {
     onError: (error: unknown) => {
       const message = error instanceof Error ? error.message : "Unknown error";
       toast.error("Failed to create session: " + message);
+    },
+  });
+
+  const updateSessionMutation = $api.useMutation("put", "/api/sessions/{session_id}", {
+    onSuccess: () => {
+      queryClient.invalidateQueries({
+        queryKey: ["get", "/api/projects/{project_id}/sessions"],
+      });
+      queryClient.invalidateQueries({
+        queryKey: ["get", "/api/sessions/{session_id}"],
+      });
+      toast.success("Session updated successfully");
+    },
+    onError: (error: unknown) => {
+      const message = error instanceof Error ? error.message : "Unknown error";
+      toast.error("Failed to update session: " + message);
     },
   });
 
@@ -68,11 +84,20 @@ export function useSessionMutations() {
         }
       );
     },
+    updateSession: (data: UpdateSessionInput) =>
+      updateSessionMutation.mutate({
+        params: { path: { session_id: data.sessionId } },
+        body: {
+          name: data.name,
+          description: data.description,
+        },
+      }),
     deleteSession: (sessionId: string) =>
       deleteSessionMutation.mutate({
         params: { path: { session_id: sessionId } },
       }),
     isCreating: createSessionMutation.isPending,
+    isUpdating: updateSessionMutation.isPending,
     isDeleting: deleteSessionMutation.isPending,
   };
 }

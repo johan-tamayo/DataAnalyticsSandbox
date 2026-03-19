@@ -1,6 +1,6 @@
 "use client";
 
-import * as React from "react";
+import { useState, type ReactNode } from "react";
 import { cn } from "@/lib/utils";
 import { Sidebar } from "./sidebar";
 import { Header } from "./header";
@@ -9,13 +9,13 @@ import { Button } from "@/components/ui/button";
 import { Menu, X } from "lucide-react";
 
 interface AppLayoutProps {
-  children: React.ReactNode;
+  children: ReactNode;
   headerTitle?: string;
   headerDescription?: string;
-  headerActions?: React.ReactNode;
+  headerActions?: ReactNode;
   breadcrumbItems?: BreadcrumbItem[];
   showSidebar?: boolean;
-  rightPanel?: React.ReactNode;
+  rightPanel?: ReactNode;
   rightPanelWidth?: "sm" | "md" | "lg";
 }
 
@@ -29,9 +29,9 @@ export function AppLayout({
   rightPanel,
   rightPanelWidth = "md",
 }: AppLayoutProps) {
-  const [sidebarCollapsed, setSidebarCollapsed] = React.useState(false);
-  const [mobileSidebarOpen, setMobileSidebarOpen] = React.useState(false);
-  const [rightPanelOpen, setRightPanelOpen] = React.useState(true);
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
+  const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false);
+  const [rightPanelOpen, setRightPanelOpen] = useState(true);
 
   const rightPanelWidthClass = {
     sm: "w-64",

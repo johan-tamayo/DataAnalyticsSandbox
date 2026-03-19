@@ -1,34 +1,41 @@
 "use client";
 
-import * as React from "react";
+import { type MouseEvent } from "react";
 import { useRouter } from "next/navigation";
 import { Card, CardFooter, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
 import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
+  DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
-import { MoreVertical, Trash2, Calendar, MessageSquare } from "lucide-react";
+import { MoreVertical, Pencil, Trash2, Calendar, MessageSquare } from "lucide-react";
 import { formatDistanceToNow } from "date-fns";
 import { Session } from "@/types/session";
 
 interface SessionCardProps {
   session: Session;
   projectId: string;
+  onEdit: (session: Pick<Session, "id" | "name" | "description">) => void;
   onDelete: (sessionId: string) => void;
 }
 
-export function SessionCard({ session, projectId, onDelete }: SessionCardProps) {
+export function SessionCard({ session, projectId, onEdit, onDelete }: SessionCardProps) {
   const router = useRouter();
 
   const handleCardClick = () => {
     router.push(`/projects/${projectId}/sessions/${session.id}`);
   };
 
-  const handleDelete = (e: React.MouseEvent) => {
+  const handleEdit = (e: MouseEvent) => {
+    e.stopPropagation();
+    onEdit(session);
+  };
+
+  const handleDelete = (e: MouseEvent) => {
     e.stopPropagation();
     onDelete(session.id);
   };
@@ -92,6 +99,11 @@ export function SessionCard({ session, projectId, onDelete }: SessionCardProps) 
               <span className="sr-only">Open menu</span>
             </DropdownMenuTrigger>
             <DropdownMenuContent align="end">
+              <DropdownMenuItem onClick={handleEdit}>
+                <Pencil className="h-4 w-4 mr-2" />
+                Edit
+              </DropdownMenuItem>
+              <DropdownMenuSeparator />
               <DropdownMenuItem onClick={handleDelete} className="text-destructive">
                 <Trash2 className="h-4 w-4 mr-2" />
                 Delete

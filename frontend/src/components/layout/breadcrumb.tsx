@@ -1,6 +1,6 @@
 "use client";
 
-import * as React from "react";
+import { Fragment } from "react";
 import Link from "next/link";
 import { ChevronRight, Home } from "lucide-react";
 import { cn } from "@/lib/utils";
@@ -31,7 +31,7 @@ export function Breadcrumb({ items, className }: BreadcrumbProps) {
         const isLast = index === items.length - 1;
 
         return (
-          <React.Fragment key={index}>
+          <Fragment key={index}>
             <ChevronRight className="h-4 w-4 text-muted-foreground" />
             {item.href && !isLast ? (
               <Link
@@ -48,7 +48,7 @@ export function Breadcrumb({ items, className }: BreadcrumbProps) {
                 {item.label}
               </span>
             )}
-          </React.Fragment>
+          </Fragment>
         );
       })}
     </nav>

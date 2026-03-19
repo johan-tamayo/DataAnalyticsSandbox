@@ -1,6 +1,6 @@
 "use client";
 
-import * as React from "react";
+import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { AppLayout } from "@/components/layout";
 import { Button } from "@/components/ui/button";
@@ -13,13 +13,13 @@ import { Plus, FolderOpen } from "lucide-react";
 
 export default function HomePage() {
   const router = useRouter();
-  const [createDialogOpen, setCreateDialogOpen] = React.useState(false);
-  const [editingProject, setEditingProject] = React.useState<{
+  const [createDialogOpen, setCreateDialogOpen] = useState(false);
+  const [editingProject, setEditingProject] = useState<{
     id: string;
     name: string;
     description: string;
   } | null>(null);
-  const [deletingProjectId, setDeletingProjectId] = React.useState<string | null>(null);
+  const [deletingProjectId, setDeletingProjectId] = useState<string | null>(null);
 
   const { data: projects, isLoading, error } = useProjects();
   const { createProject, updateProject, deleteProject, isCreating, isUpdating } =

@@ -20,6 +20,13 @@ class SessionCreate(SessionBase):
     pass
 
 
+class SessionUpdate(BaseModel):
+    """Schema for updating a session"""
+
+    name: Optional[str] = Field(None, min_length=1, max_length=255, description="Session name")
+    description: Optional[str] = Field(None, description="Session description")
+
+
 class SessionResponse(SessionBase):
     """Schema for session response"""
 

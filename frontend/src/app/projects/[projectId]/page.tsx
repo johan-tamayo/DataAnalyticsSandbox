@@ -1,6 +1,6 @@
 "use client";
 
-import * as React from "react";
+import { use, useState } from "react";
 import { useRouter } from "next/navigation";
 import { AppLayout } from "@/components/layout";
 import { Button } from "@/components/ui/button";
@@ -9,6 +9,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { SessionCard, SessionFormDialog } from "@/components/projects";
 import { useProject, useSessions, useSessionMutations } from "@/hooks";
+import { Session } from "@/types/session";
 import { Plus, MessageSquare, ArrowLeft } from "lucide-react";
 
 interface ProjectPageProps {
@@ -19,9 +20,13 @@ interface ProjectPageProps {
 
 export default function ProjectPage({ params }: ProjectPageProps) {
   const router = useRouter();
-  const { projectId } = React.use(params);
-  const [createDialogOpen, setCreateDialogOpen] = React.useState(false);
-  const [deletingSessionId, setDeletingSessionId] = React.useState<string | null>(null);
+  const { projectId } = use(params);
+  const [createDialogOpen, setCreateDialogOpen] = useState(false);
+  const [editingSession, setEditingSession] = useState<Pick<
+    Session,
+    "id" | "name" | "description"
+  > | null>(null);
+  const [deletingSessionId, setDeletingSessionId] = useState<string | null>(null);
 
   const { data: project, isLoading: projectLoading, error: projectError } = useProject(projectId);
   const {
@@ -29,7 +34,8 @@ export default function ProjectPage({ params }: ProjectPageProps) {
     isLoading: sessionsLoading,
     error: sessionsError,
   } = useSessions(projectId);
-  const { createSession, deleteSession, isCreating } = useSessionMutations();
+  const { createSession, updateSession, deleteSession, isCreating, isUpdating } =
+    useSessionMutations();
 
   const handleCreateSession = (data: { name: string; description: string }) => {
     createSession({
@@ -41,6 +47,21 @@ export default function ProjectPage({ params }: ProjectPageProps) {
       },
     });
     setCreateDialogOpen(false);
+  };
+
+  const handleEditSession = (session: Pick<Session, "id" | "name" | "description">) => {
+    setEditingSession(session);
+  };
+
+  const handleUpdateSession = (data: { name: string; description: string }) => {
+    if (editingSession) {
+      updateSession({
+        sessionId: editingSession.id,
+        name: data.name,
+        description: data.description || null,
+      });
+      setEditingSession(null);
+    }
   };
 
   const handleDeleteSession = (sessionId: string) => {
@@ -130,6 +151,7 @@ export default function ProjectPage({ params }: ProjectPageProps) {
                 key={session.id}
                 session={session}
                 projectId={projectId}
+                onEdit={handleEditSession}
                 onDelete={handleDeleteSession}
               />
             ))}
@@ -141,8 +163,22 @@ export default function ProjectPage({ params }: ProjectPageProps) {
       <SessionFormDialog
         open={createDialogOpen}
         onOpenChange={setCreateDialogOpen}
+        mode="create"
         onSubmit={handleCreateSession}
         isSubmitting={isCreating}
+      />
+
+      {/* Edit Session Dialog */}
+      <SessionFormDialog
+        open={editingSession !== null}
+        onOpenChange={(open) => !open && setEditingSession(null)}
+        mode="edit"
+        initialData={{
+          name: editingSession?.name || "",
+          description: editingSession?.description || "",
+        }}
+        onSubmit={handleUpdateSession}
+        isSubmitting={isUpdating}
       />
 
       {/* Delete Session Confirmation */}
