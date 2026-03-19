@@ -29,17 +29,16 @@ export function MessageList({ messages, streamingMessage, isStreaming }: Message
   }, [messages, streamingMessage, codeExecutions, artifacts]);
 
   // Create a temporary streaming message for display
-  const streamingMessageObj: MessageResponse | null =
-    isStreaming && streamingMessage
-      ? {
-          role: "assistant",
-          content: streamingMessage,
-          id: "streaming",
-          session_id: messages[0]?.session_id || "",
-          created_at: new Date().toISOString(),
-          updated_at: new Date().toISOString(),
-        }
-      : null;
+  const streamingMessageObj: MessageResponse | null = isStreaming
+    ? {
+        role: "assistant",
+        content: streamingMessage,
+        id: "streaming",
+        session_id: messages[0]?.session_id || "",
+        created_at: new Date().toISOString(),
+        updated_at: new Date().toISOString(),
+      }
+    : null;
 
   return (
     <div ref={containerRef} className="flex-1 overflow-y-auto p-6">

@@ -6,6 +6,7 @@ import { AppLayout } from "@/components/layout";
 import { Button } from "@/components/ui/button";
 import { ArrowLeft } from "lucide-react";
 import { $api } from "@/lib/api/query-client";
+import { ChatContainer } from "@/components/chat/chat-container";
 
 interface SessionPageProps {
   params: Promise<{
@@ -47,14 +48,8 @@ export default function SessionPage({ params }: SessionPageProps) {
         },
       ]}
     >
-      <div className="container px-6 py-8">
-        <div className="text-center py-12">
-          <h3 className="text-lg font-semibold mb-2">Chat interface coming soon</h3>
-          <p className="text-muted-foreground">
-            The full chat interface with file upload, code execution, and artifact visualization
-            will be implemented here.
-          </p>
-        </div>
+      <div className="h-full">
+        <ChatContainer sessionId={sessionId} />
       </div>
     </AppLayout>
   );

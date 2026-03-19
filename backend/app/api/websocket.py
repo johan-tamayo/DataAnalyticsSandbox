@@ -78,7 +78,7 @@ async def websocket_endpoint(
 
     try:
         # Send connection confirmation
-        await manager.send_message(session_id, {"type": "connected", "session_id": session_id})
+        await manager.send_message(session_id, {"type": "connected", "session_id": str(session_id)})
 
         while True:
             # Receive message from client

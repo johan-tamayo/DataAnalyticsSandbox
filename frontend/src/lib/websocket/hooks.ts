@@ -73,6 +73,10 @@ export function useWebSocket(sessionId: string) {
           // Streaming complete
           break;
 
+        case "pong":
+          // Pong response to ping - connection is alive
+          break;
+
         default:
           console.warn("Unknown message type:", message);
       }
@@ -116,7 +120,9 @@ export function useWebSocket(sessionId: string) {
 
   const sendMessage = useCallback(
     (ws: ChatWebSocket | null, content: string) => {
-      if (!ws || !content.trim()) return;
+      if (!ws || !content.trim()) {
+        return;
+      }
 
       // Add user message to store immediately
       addMessage({

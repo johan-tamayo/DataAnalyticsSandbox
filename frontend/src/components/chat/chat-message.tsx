@@ -5,6 +5,7 @@ import ReactMarkdown from "react-markdown";
 import { Avatar } from "@/components/ui/avatar";
 import { User, Bot } from "lucide-react";
 import { CodeBlock } from "./code-block";
+import { TypingIndicator } from "./typing-indicator";
 import type { components } from "@/types/api";
 import { format } from "date-fns";
 
@@ -40,7 +41,11 @@ export function ChatMessage({ message, isStreaming = false }: ChatMessageProps) 
           <span className="text-sm font-medium">
             {isUser ? "You" : isAssistant ? "Assistant" : "System"}
           </span>
-          {formattedTime && <span className="text-xs text-muted-foreground">{formattedTime}</span>}
+          {formattedTime && (
+            <span className="text-xs text-muted-foreground" suppressHydrationWarning>
+              {formattedTime}
+            </span>
+          )}
         </div>
 
         <div
@@ -54,37 +59,43 @@ export function ChatMessage({ message, isStreaming = false }: ChatMessageProps) 
             <div className="whitespace-pre-wrap">{message.content}</div>
           ) : (
             <div className="prose prose-sm dark:prose-invert max-w-none">
-              <ReactMarkdown
-                components={{
-                  code({ className, children, ...props }) {
-                    const match = /language-(\w+)/.exec(className || "");
-                    const codeString = String(children).replace(/\n$/, "");
+              {isStreaming && !message.content ? (
+                <TypingIndicator />
+              ) : (
+                <>
+                  <ReactMarkdown
+                    components={{
+                      code({ className, children, ...props }) {
+                        const match = /language-(\w+)/.exec(className || "");
+                        const codeString = String(children).replace(/\n$/, "");
 
-                    if (match) {
-                      return <CodeBlock language={match[1]} code={codeString} />;
-                    }
+                        if (match) {
+                          return <CodeBlock language={match[1]} code={codeString} />;
+                        }
 
-                    return (
-                      <code className="bg-zinc-800 px-1.5 py-0.5 rounded text-sm" {...props}>
-                        {children}
-                      </code>
-                    );
-                  },
-                  p({ children }) {
-                    return <p className="mb-2 last:mb-0">{children}</p>;
-                  },
-                  ul({ children }) {
-                    return <ul className="list-disc list-inside mb-2">{children}</ul>;
-                  },
-                  ol({ children }) {
-                    return <ol className="list-decimal list-inside mb-2">{children}</ol>;
-                  },
-                }}
-              >
-                {message.content}
-              </ReactMarkdown>
-              {isStreaming && (
-                <span className="inline-block w-2 h-4 ml-1 bg-primary animate-pulse" />
+                        return (
+                          <code className="bg-zinc-800 px-1.5 py-0.5 rounded text-sm" {...props}>
+                            {children}
+                          </code>
+                        );
+                      },
+                      p({ children }) {
+                        return <p className="mb-2 last:mb-0">{children}</p>;
+                      },
+                      ul({ children }) {
+                        return <ul className="list-disc list-inside mb-2">{children}</ul>;
+                      },
+                      ol({ children }) {
+                        return <ol className="list-decimal list-inside mb-2">{children}</ol>;
+                      },
+                    }}
+                  >
+                    {message.content}
+                  </ReactMarkdown>
+                  {isStreaming && (
+                    <span className="inline-block w-2 h-4 ml-1 bg-primary animate-pulse" />
+                  )}
+                </>
               )}
             </div>
           )}

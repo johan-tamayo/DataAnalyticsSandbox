@@ -115,7 +115,7 @@ export function ProjectCard({ project, onEdit, onDelete }: ProjectCardProps) {
       <CardFooter className="pt-3 pb-3 border-t mt-auto">
         <div className="flex items-center text-xs text-muted-foreground">
           <Calendar className="h-3.5 w-3.5 mr-1.5" />
-          <span>
+          <span suppressHydrationWarning>
             Updated {formatDistanceToNow(new Date(project.updated_at), { addSuffix: true })}
           </span>
         </div>

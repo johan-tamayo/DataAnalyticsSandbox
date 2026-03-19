@@ -122,7 +122,9 @@ export function SessionCard({ session, projectId, onEdit, onDelete }: SessionCar
           </div>
           <div className="flex items-center">
             <Calendar className="h-3.5 w-3.5 mr-1.5" />
-            <span>{formatDistanceToNow(new Date(session.updated_at), { addSuffix: true })}</span>
+            <span suppressHydrationWarning>
+              {formatDistanceToNow(new Date(session.updated_at), { addSuffix: true })}
+            </span>
           </div>
         </div>
       </CardFooter>
