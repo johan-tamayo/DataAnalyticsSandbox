@@ -1,5 +1,6 @@
 import { notFound } from "next/navigation";
 import { AppLayout } from "@/components/layout";
+import { ChatContainer } from "@/components/chat";
 import type { BreadcrumbItem } from "@/components/layout";
 
 interface SessionPageProps {
@@ -45,24 +46,7 @@ export default async function SessionPage({ params }: SessionPageProps) {
       rightPanel={rightPanel}
       rightPanelWidth="lg"
     >
-      <div className="flex flex-col h-full">
-        <div className="flex-1 overflow-y-auto p-6">
-          <div className="max-w-3xl mx-auto">
-            <div className="text-center py-12">
-              <p className="text-muted-foreground">Chat interface will be implemented here</p>
-              <p className="text-sm text-muted-foreground mt-2">Session ID: {sessionId}</p>
-            </div>
-          </div>
-        </div>
-
-        <div className="border-t p-4">
-          <div className="max-w-3xl mx-auto">
-            <p className="text-sm text-muted-foreground text-center">
-              Chat input will be implemented here
-            </p>
-          </div>
-        </div>
-      </div>
+      <ChatContainer sessionId={sessionId} />
     </AppLayout>
   );
 }
