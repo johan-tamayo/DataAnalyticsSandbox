@@ -4,6 +4,7 @@ import logging
 import asyncio
 from typing import Dict, List, Any, Optional, AsyncIterator
 from datetime import datetime
+from uuid import UUID
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -36,7 +37,7 @@ class OrchestratorService:
     async def process_user_message(
         self,
         db: AsyncSession,
-        session_id: int,
+        session_id: UUID,
         user_message: str,
     ) -> AsyncIterator[Dict[str, Any]]:
         """
@@ -264,7 +265,7 @@ class OrchestratorService:
                 "message": str(e)
             }
 
-    async def _get_session(self, db: AsyncSession, session_id: int) -> Optional[Session]:
+    async def _get_session(self, db: AsyncSession, session_id: UUID) -> Optional[Session]:
         """Get session by ID"""
         result = await db.execute(
             select(Session).where(Session.id == session_id)
@@ -274,7 +275,7 @@ class OrchestratorService:
     async def _get_conversation_history(
         self,
         db: AsyncSession,
-        session_id: int,
+        session_id: UUID,
         limit: int = 10
     ) -> List[Dict[str, str]]:
         """Get recent conversation history for context"""
@@ -300,7 +301,7 @@ class OrchestratorService:
     async def _get_file_context(
         self,
         db: AsyncSession,
-        session_id: int
+        session_id: UUID
     ) -> List[Dict[str, Any]]:
         """Get uploaded files context for the session"""
         result = await db.execute(
@@ -324,7 +325,7 @@ class OrchestratorService:
     async def _prepare_files_for_sandbox(
         self,
         db: AsyncSession,
-        session_id: int
+        session_id: UUID
     ) -> Dict[str, bytes]:
         """Download files from blob storage for sandbox execution"""
         result = await db.execute(

@@ -3,6 +3,7 @@
 import json
 import logging
 from typing import Dict, Any
+from uuid import UUID
 from fastapi import APIRouter, WebSocket, WebSocketDisconnect, Depends
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -19,21 +20,21 @@ class ConnectionManager:
 
     def __init__(self):
         """Initialize connection manager"""
-        self.active_connections: Dict[int, WebSocket] = {}
+        self.active_connections: Dict[UUID, WebSocket] = {}
 
-    async def connect(self, websocket: WebSocket, session_id: int):
+    async def connect(self, websocket: WebSocket, session_id: UUID):
         """Accept and store WebSocket connection"""
         await websocket.accept()
         self.active_connections[session_id] = websocket
         logger.info(f"WebSocket connected for session {session_id}")
 
-    def disconnect(self, session_id: int):
+    def disconnect(self, session_id: UUID):
         """Remove WebSocket connection"""
         if session_id in self.active_connections:
             del self.active_connections[session_id]
             logger.info(f"WebSocket disconnected for session {session_id}")
 
-    async def send_message(self, session_id: int, message: Dict[str, Any]):
+    async def send_message(self, session_id: UUID, message: Dict[str, Any]):
         """Send JSON message to a specific connection"""
         if session_id in self.active_connections:
             websocket = self.active_connections[session_id]
@@ -50,7 +51,7 @@ manager = ConnectionManager()
 @router.websocket("/ws/{session_id}")
 async def websocket_endpoint(
     websocket: WebSocket,
-    session_id: int,
+    session_id: UUID,
 ):
     """
     WebSocket endpoint for real-time chat.

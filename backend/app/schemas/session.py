@@ -2,6 +2,7 @@
 
 from datetime import datetime
 from typing import Optional, List
+from uuid import UUID
 
 from pydantic import BaseModel, Field
 
@@ -22,8 +23,8 @@ class SessionCreate(SessionBase):
 class SessionResponse(SessionBase):
     """Schema for session response"""
 
-    id: int = Field(..., description="Session ID")
-    project_id: int = Field(..., description="Parent project ID")
+    id: UUID = Field(..., description="Session ID")
+    project_id: UUID = Field(..., description="Parent project ID")
     created_at: datetime = Field(..., description="Creation timestamp")
     updated_at: datetime = Field(..., description="Last update timestamp")
 

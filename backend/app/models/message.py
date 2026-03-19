@@ -1,10 +1,12 @@
 """Message model"""
 
 from typing import TYPE_CHECKING
+from uuid import UUID, uuid4
+import enum
 
 from sqlalchemy import Enum, ForeignKey, Text
+from sqlalchemy.dialects.postgresql import UUID as PGUUID
 from sqlalchemy.orm import Mapped, mapped_column, relationship
-import enum
 
 from app.db.base import Base, TimestampMixin
 
@@ -26,8 +28,8 @@ class Message(Base, TimestampMixin):
 
     __tablename__ = "messages"
 
-    id: Mapped[int] = mapped_column(primary_key=True, index=True)
-    session_id: Mapped[int] = mapped_column(ForeignKey("sessions.id"), nullable=False)
+    id: Mapped[UUID] = mapped_column(PGUUID(as_uuid=True), primary_key=True, default=uuid4, index=True)
+    session_id: Mapped[UUID] = mapped_column(PGUUID(as_uuid=True), ForeignKey("sessions.id"), nullable=False)
     role: Mapped[MessageRole] = mapped_column(
         Enum(MessageRole, native_enum=False), nullable=False
     )

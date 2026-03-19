@@ -2,6 +2,7 @@
 
 from datetime import datetime
 from typing import Optional, Dict, Any
+from uuid import UUID
 
 from pydantic import BaseModel, Field
 
@@ -9,7 +10,7 @@ from pydantic import BaseModel, Field
 class FileUploadResponse(BaseModel):
     """Schema for file upload response"""
 
-    id: int = Field(..., description="File ID")
+    id: UUID = Field(..., description="File ID")
     filename: str = Field(..., description="Stored filename")
     original_filename: str = Field(..., description="Original filename")
     file_size: int = Field(..., description="File size in bytes")
@@ -23,7 +24,7 @@ class FileUploadResponse(BaseModel):
 class FileResponse(FileUploadResponse):
     """Schema for file response with metadata"""
 
-    session_id: int = Field(..., description="Parent session ID")
+    session_id: UUID = Field(..., description="Parent session ID")
     file_metadata: Optional[Dict[str, Any]] = Field(None, description="File metadata (columns, dtypes, row count, etc.)")
     updated_at: datetime = Field(..., description="Last update timestamp")
 

@@ -1,6 +1,7 @@
 """Session management API endpoints"""
 
 from typing import List
+from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy import select, func
@@ -22,7 +23,7 @@ router = APIRouter()
     description="Create a new analysis session within a project"
 )
 async def create_session(
-    project_id: int,
+    project_id: UUID,
     session_data: SessionCreate,
     db: AsyncSession = Depends(get_db)
 ) -> SessionResponse:
@@ -60,7 +61,7 @@ async def create_session(
     description="Get all sessions for a specific project"
 )
 async def list_project_sessions(
-    project_id: int,
+    project_id: UUID,
     db: AsyncSession = Depends(get_db)
 ) -> List[SessionResponse]:
     """List all sessions in a project"""
@@ -94,7 +95,7 @@ async def list_project_sessions(
     description="Get detailed information about a session including message, file, and artifact counts"
 )
 async def get_session(
-    session_id: int,
+    session_id: UUID,
     db: AsyncSession = Depends(get_db)
 ) -> SessionDetailResponse:
     """Get session by ID with detailed information"""
@@ -149,7 +150,7 @@ async def get_session(
     description="Delete a session and all its associated data (messages, files, artifacts)"
 )
 async def delete_session(
-    session_id: int,
+    session_id: UUID,
     db: AsyncSession = Depends(get_db)
 ) -> None:
     """Delete session and all associated data"""

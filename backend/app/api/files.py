@@ -3,6 +3,7 @@
 import io
 from typing import List
 from datetime import datetime
+from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, UploadFile, File, status
 from sqlalchemy import select
@@ -43,7 +44,7 @@ def _get_mime_type(filename: str) -> str:
     description="Upload a CSV, TSV, or Excel file to a session"
 )
 async def upload_file(
-    session_id: int,
+    session_id: UUID,
     file: UploadFile = File(...),
     db: AsyncSession = Depends(get_db)
 ) -> FileUploadResponse:
@@ -127,7 +128,7 @@ async def upload_file(
     description="Get all files uploaded to a session"
 )
 async def list_session_files(
-    session_id: int,
+    session_id: UUID,
     db: AsyncSession = Depends(get_db)
 ) -> List[FileResponse]:
     """List all files in a session"""
@@ -161,7 +162,7 @@ async def list_session_files(
     description="Get details of a specific uploaded file"
 )
 async def get_file(
-    file_id: int,
+    file_id: UUID,
     db: AsyncSession = Depends(get_db)
 ) -> FileResponse:
     """Get file by ID"""
@@ -186,7 +187,7 @@ async def get_file(
     description="Delete an uploaded file from storage and database"
 )
 async def delete_file(
-    file_id: int,
+    file_id: UUID,
     db: AsyncSession = Depends(get_db)
 ) -> None:
     """Delete a file"""

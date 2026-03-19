@@ -1,9 +1,11 @@
 """Artifact model"""
 
 from typing import TYPE_CHECKING
+from uuid import UUID, uuid4
 import enum
 
 from sqlalchemy import Enum, ForeignKey, String, BigInteger
+from sqlalchemy.dialects.postgresql import UUID as PGUUID
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.db.base import Base, TimestampMixin
@@ -31,10 +33,10 @@ class Artifact(Base, TimestampMixin):
 
     __tablename__ = "artifacts"
 
-    id: Mapped[int] = mapped_column(primary_key=True, index=True)
-    session_id: Mapped[int] = mapped_column(ForeignKey("sessions.id"), nullable=False)
-    code_execution_id: Mapped[int | None] = mapped_column(
-        ForeignKey("code_executions.id"), nullable=True
+    id: Mapped[UUID] = mapped_column(PGUUID(as_uuid=True), primary_key=True, default=uuid4, index=True)
+    session_id: Mapped[UUID] = mapped_column(PGUUID(as_uuid=True), ForeignKey("sessions.id"), nullable=False)
+    code_execution_id: Mapped[UUID | None] = mapped_column(
+        PGUUID(as_uuid=True), ForeignKey("code_executions.id"), nullable=True
     )
     artifact_type: Mapped[ArtifactType] = mapped_column(
         Enum(ArtifactType, native_enum=False), nullable=False

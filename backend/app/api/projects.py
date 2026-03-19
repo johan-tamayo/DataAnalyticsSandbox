@@ -1,6 +1,7 @@
 """Project management API endpoints"""
 
 from typing import List
+from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy import select
@@ -62,7 +63,7 @@ async def list_projects(
     description="Get details of a specific project by ID"
 )
 async def get_project(
-    project_id: int,
+    project_id: UUID,
     db: AsyncSession = Depends(get_db)
 ) -> ProjectResponse:
     """Get project by ID"""
@@ -87,7 +88,7 @@ async def get_project(
     description="Update an existing project's name or description"
 )
 async def update_project(
-    project_id: int,
+    project_id: UUID,
     project_data: ProjectUpdate,
     db: AsyncSession = Depends(get_db)
 ) -> ProjectResponse:
@@ -122,7 +123,7 @@ async def update_project(
     description="Delete a project and all its associated sessions"
 )
 async def delete_project(
-    project_id: int,
+    project_id: UUID,
     db: AsyncSession = Depends(get_db)
 ) -> None:
     """Delete project"""
