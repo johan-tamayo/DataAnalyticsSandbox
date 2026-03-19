@@ -1,4 +1,8 @@
 import { notFound } from "next/navigation";
+import { AppLayout } from "@/components/layout";
+import type { BreadcrumbItem } from "@/components/layout";
+import { Button } from "@/components/ui/button";
+import { Plus } from "lucide-react";
 
 interface ProjectPageProps {
   params: Promise<{
@@ -15,22 +19,28 @@ export default async function ProjectPage({ params }: ProjectPageProps) {
     notFound();
   }
 
+  const breadcrumbItems: BreadcrumbItem[] = [
+    { label: "Projects", href: "/" },
+    { label: "Project Details", current: true },
+  ];
+
   return (
-    <div className="flex min-h-screen flex-col">
-      <header className="border-b">
-        <div className="container flex h-16 items-center px-4">
-          <h1 className="text-xl font-semibold">AIDO Experiment Sandbox</h1>
-        </div>
-      </header>
-      <main className="flex-1 container px-4 py-8">
-        <div className="mb-8">
-          <h2 className="text-3xl font-bold tracking-tight">Project Details</h2>
-          <p className="text-muted-foreground">Project ID: {projectId}</p>
-        </div>
+    <AppLayout
+      headerTitle="Project Details"
+      headerDescription={`Project ID: ${projectId}`}
+      breadcrumbItems={breadcrumbItems}
+      headerActions={
+        <Button>
+          <Plus className="h-4 w-4 mr-2" />
+          New Session
+        </Button>
+      }
+    >
+      <div className="container px-6 py-8">
         <div className="text-center py-12">
           <p className="text-muted-foreground">Session list will be implemented here</p>
         </div>
-      </main>
-    </div>
+      </div>
+    </AppLayout>
   );
 }

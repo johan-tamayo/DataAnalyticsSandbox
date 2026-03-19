@@ -1,22 +1,24 @@
+import { AppLayout } from "@/components/layout";
+import { Button } from "@/components/ui/button";
+import { Plus } from "lucide-react";
+
 export default function HomePage() {
   return (
-    <div className="flex min-h-screen flex-col">
-      <header className="border-b">
-        <div className="container flex h-16 items-center px-4">
-          <h1 className="text-xl font-semibold">AIDO Experiment Sandbox</h1>
-        </div>
-      </header>
-      <main className="flex-1 container px-4 py-8">
-        <div className="mb-8 flex items-center justify-between">
-          <div>
-            <h2 className="text-3xl font-bold tracking-tight">Projects</h2>
-            <p className="text-muted-foreground">Manage your data analysis projects</p>
-          </div>
-        </div>
+    <AppLayout
+      headerTitle="Projects"
+      headerDescription="Manage your data analysis projects"
+      headerActions={
+        <Button>
+          <Plus className="h-4 w-4 mr-2" />
+          New Project
+        </Button>
+      }
+    >
+      <div className="container px-6 py-8">
         <div className="text-center py-12">
           <p className="text-muted-foreground">Project list will be implemented here</p>
         </div>
-      </main>
-    </div>
+      </div>
+    </AppLayout>
   );
 }
