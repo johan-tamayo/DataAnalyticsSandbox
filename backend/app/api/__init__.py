@@ -1,5 +1,5 @@
 """API routes package"""
 
-from app.api import health, projects, sessions, files
+from app.api import health, projects, sessions, files, versions
 
-__all__ = ["health", "projects", "sessions", "files"]
+__all__ = ["health", "projects", "sessions", "files", "versions"]
