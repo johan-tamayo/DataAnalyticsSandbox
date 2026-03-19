@@ -1,6 +1,7 @@
 """File upload and management API endpoints"""
 
 import io
+import logging
 from typing import List
 from datetime import datetime
 from uuid import UUID
@@ -14,6 +15,10 @@ from app.models import Session, UploadedFile as UploadedFileModel
 from app.schemas.file import FileUploadResponse, FileResponse
 from app.services.storage import storage_service
 from app.config import settings
+from app.utils.file_parser import extract_file_schema
+from app.utils.exceptions import FileParsingException
+
+logger = logging.getLogger(__name__)
 
 router = APIRouter()
 
@@ -58,7 +63,7 @@ async def upload_file(
     if not session:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
-            detail=f"Session with id {session_id} not found"
+            detail="Session not found"
         )
     
     # Validate file type
@@ -97,6 +102,17 @@ async def upload_file(
             folder=f"sessions/{session_id}"
         )
         
+        # Extract file metadata (schema, columns, dtypes, row count)
+        file_metadata = None
+        try:
+            metadata_result = extract_file_schema(io.BytesIO(file_content), original_filename)
+            file_metadata = metadata_result
+            logger.info(f"Extracted metadata for file {original_filename}: {metadata_result.get('row_count')} rows, {metadata_result.get('column_count')} columns")
+        except FileParsingException as e:
+            logger.warning(f"Failed to extract file metadata for {original_filename}: {str(e)}")
+        except Exception as e:
+            logger.warning(f"Unexpected error extracting file metadata: {str(e)}")
+        
         # Create database record
         uploaded_file = UploadedFileModel(
             session_id=session_id,
@@ -105,7 +121,7 @@ async def upload_file(
             blob_url=upload_result["url"],
             file_size=file_size,
             mime_type=mime_type,
-            file_metadata=None  # TODO: Parse file and extract metadata (columns, dtypes, row count)
+            file_metadata=file_metadata
         )
         
         db.add(uploaded_file)
@@ -115,9 +131,10 @@ async def upload_file(
         return FileUploadResponse.model_validate(uploaded_file)
         
     except Exception as e:
+        logger.error(f"File upload failed for session {session_id}: {str(e)}")
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail=f"Failed to upload file: {str(e)}"
+            detail="Failed to upload file. Please try again."
         )
 
 
@@ -141,7 +158,7 @@ async def list_session_files(
     if not session:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
-            detail=f"Session with id {session_id} not found"
+            detail="Session not found"
         )
     
     # Get files
@@ -174,7 +191,7 @@ async def get_file(
     if not file:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
-            detail=f"File with id {file_id} not found"
+            detail="File not found"
         )
     
     return FileResponse.model_validate(file)
@@ -199,16 +216,17 @@ async def delete_file(
     if not file:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
-            detail=f"File with id {file_id} not found"
+            detail="File not found"
         )
     
     # Delete from Vercel Blob storage
     try:
         await storage_service.delete_file(file.blob_url)
+        logger.info(f"Deleted file from blob storage: {file.blob_url}")
     except Exception as e:
-        # Log error but continue with database deletion
-        print(f"Warning: Failed to delete file from storage: {str(e)}")
+        logger.error(f"Failed to delete file from storage (blob_url={file.blob_url}): {str(e)}")
     
     # Delete from database
     await db.delete(file)
     await db.commit()
+    logger.info(f"Deleted file {file_id} from database")

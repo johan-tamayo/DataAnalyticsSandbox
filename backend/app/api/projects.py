@@ -75,7 +75,7 @@ async def get_project(
     if not project:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
-            detail=f"Project with id {project_id} not found"
+            detail="Project not found"
         )
     
     return ProjectResponse.model_validate(project)
@@ -101,7 +101,7 @@ async def update_project(
     if not project:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
-            detail=f"Project with id {project_id} not found"
+            detail="Project not found"
         )
     
     # Update fields if provided
@@ -135,7 +135,7 @@ async def delete_project(
     if not project:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
-            detail=f"Project with id {project_id} not found"
+            detail="Project not found"
         )
     
     await db.delete(project)

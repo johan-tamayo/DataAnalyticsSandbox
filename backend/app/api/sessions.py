@@ -1,5 +1,6 @@
 """Session management API endpoints"""
 
+import logging
 from typing import List
 from uuid import UUID
 
@@ -11,6 +12,9 @@ from sqlalchemy.orm import selectinload
 from app.db import get_db
 from app.models import Session, Project, Message, UploadedFile, Artifact
 from app.schemas.session import SessionCreate, SessionResponse, SessionDetailResponse
+from app.services.storage import storage_service
+
+logger = logging.getLogger(__name__)
 
 router = APIRouter()
 
@@ -37,7 +41,7 @@ async def create_session(
     if not project:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
-            detail=f"Project with id {project_id} not found"
+            detail="Project not found"
         )
     
     # Create session
@@ -74,7 +78,7 @@ async def list_project_sessions(
     if not project:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
-            detail=f"Project with id {project_id} not found"
+            detail="Project not found"
         )
     
     # Get sessions
@@ -108,7 +112,7 @@ async def get_session(
     if not session:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
-            detail=f"Session with id {session_id} not found"
+            detail="Session not found"
         )
     
     # Get counts for related entities
@@ -154,19 +158,43 @@ async def delete_session(
     db: AsyncSession = Depends(get_db)
 ) -> None:
     """Delete session and all associated data"""
+    # Load session with files and artifacts for cleanup
     result = await db.execute(
-        select(Session).where(Session.id == session_id)
+        select(Session)
+        .where(Session.id == session_id)
+        .options(
+            selectinload(Session.uploaded_files),
+            selectinload(Session.artifacts)
+        )
     )
     session = result.scalar_one_or_none()
     
     if not session:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
-            detail=f"Session with id {session_id} not found"
+            detail="Session not found"
         )
     
-    # TODO: Delete associated files from Vercel Blob storage before deleting session
-    # This should be done in a background task or as part of a cleanup service
+    # Collect all blob URLs to delete
+    blob_urls = []
     
+    # Add uploaded files
+    for file in session.uploaded_files:
+        blob_urls.append(file.blob_url)
+    
+    # Add artifacts
+    for artifact in session.artifacts:
+        blob_urls.append(artifact.blob_url)
+    
+    # Delete files from Blob storage
+    if blob_urls:
+        logger.info(f"Deleting {len(blob_urls)} files from Blob storage for session {session_id}")
+        try:
+            cleanup_result = await storage_service.cleanup_old_files(blob_urls)
+            logger.info(f"Blob cleanup complete: {len(cleanup_result['deleted'])} deleted, {len(cleanup_result['failed'])} failed")
+        except Exception as e:
+            logger.error(f"Failed to cleanup blob storage for session {session_id}: {str(e)}")
+    
+    # Delete session from database (cascade will delete related records)
     await db.delete(session)
     await db.commit()
