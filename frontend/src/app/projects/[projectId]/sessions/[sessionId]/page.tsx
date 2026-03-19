@@ -1,14 +1,16 @@
 "use client";
 
-import { use } from "react";
+import { use, useState } from "react";
 import { useRouter } from "next/navigation";
 import { AppLayout } from "@/components/layout";
 import { Button } from "@/components/ui/button";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { ArrowLeft } from "lucide-react";
 import { $api } from "@/lib/api/query-client";
 import { ChatContainer } from "@/components/chat/chat-container";
 import { FileManager } from "@/components/files";
 import { ArtifactGallery } from "@/components/artifacts";
+import { VersionManager } from "@/components/versions";
 
 interface SessionPageProps {
   params: Promise<{
@@ -20,13 +22,12 @@ interface SessionPageProps {
 export default function SessionPage({ params }: SessionPageProps) {
   const router = useRouter();
   const { projectId, sessionId } = use(params);
+  const [rightTab, setRightTab] = useState("files");
 
-  // Fetch session details
   const { data: session, isLoading } = $api.useQuery("get", "/api/sessions/{session_id}", {
     params: { path: { session_id: sessionId } },
   });
 
-  // Fetch project details for breadcrumb
   const { data: project } = $api.useQuery("get", "/api/projects/{project_id}", {
     params: { path: { project_id: projectId } },
   });
@@ -50,9 +51,23 @@ export default function SessionPage({ params }: SessionPageProps) {
         },
       ]}
       rightPanel={
-        <div className="flex flex-col gap-4 p-4">
-          <FileManager sessionId={sessionId} />
-          <ArtifactGallery sessionId={sessionId} />
+        <div className="flex flex-col h-full p-4">
+          <Tabs value={rightTab} onValueChange={setRightTab} className="flex flex-col h-full">
+            <TabsList className="grid w-full grid-cols-3 mb-4">
+              <TabsTrigger value="files">Files</TabsTrigger>
+              <TabsTrigger value="artifacts">Artifacts</TabsTrigger>
+              <TabsTrigger value="versions">Versions</TabsTrigger>
+            </TabsList>
+            <TabsContent value="files" className="flex-1 min-h-0">
+              <FileManager sessionId={sessionId} />
+            </TabsContent>
+            <TabsContent value="artifacts" className="flex-1 min-h-0">
+              <ArtifactGallery sessionId={sessionId} />
+            </TabsContent>
+            <TabsContent value="versions" className="flex-1 min-h-0">
+              <VersionManager sessionId={sessionId} />
+            </TabsContent>
+          </Tabs>
         </div>
       }
       rightPanelWidth="lg"

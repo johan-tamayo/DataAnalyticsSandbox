@@ -80,7 +80,7 @@ export function useWebSocket(sessionId: string) {
           break;
 
         case "prompt_rejected":
-          setError(message.reason);
+          addMessage(createLocalMessage("assistant", message.reason, sessionId));
           break;
 
         case "error":
@@ -96,9 +96,11 @@ export function useWebSocket(sessionId: string) {
       }
     },
     [
+      sessionId,
       setConnected,
       setConnecting,
       setError,
+      addMessage,
       appendToStreamingMessage,
       completeStreamingMessage,
       startStreaming,

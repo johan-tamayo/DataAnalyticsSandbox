@@ -6,3 +6,4 @@ export * from "./use-html-blob-url";
 export * from "./use-remote-text";
 export * from "./use-merged-artifacts";
 export * from "./use-grouped-messages";
+export * from "./use-versions";
