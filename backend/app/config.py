@@ -17,6 +17,23 @@ class Settings(BaseSettings):
     # CORS
     cors_origins: list[str] = ["http://localhost:3000", "http://localhost:5173"]
 
+    # Database
+    database_url: str = "postgresql://postgres:postgres@localhost:5432/aido_db"
+
+    # OpenAI
+    openai_api_key: str = ""
+    openai_model: str = "gpt-4-turbo-preview"
+
+    # E2B Sandbox
+    e2b_api_key: str = ""
+
+    # Vercel Blob Storage
+    vercel_blob_token: str = ""
+
+    # Limits
+    max_file_size_mb: int = 100
+    max_execution_time_seconds: int = 60
+
     model_config = SettingsConfigDict(
         env_file=".env",
         env_file_encoding="utf-8",
