@@ -1,0 +1,41 @@
+"""FastAPI application entry point"""
+
+from fastapi import FastAPI
+from fastapi.middleware.cors import CORSMiddleware
+
+from app.api import health
+from app.config import settings
+
+# Create FastAPI application
+app = FastAPI(
+    title=settings.app_name,
+    version=settings.app_version,
+    description="A language-based data science platform for running experiments",
+    docs_url="/docs",
+    redoc_url="/redoc",
+)
+
+# Configure CORS
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=settings.cors_origins,
+    allow_credentials=True,
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
+
+# Include routers
+app.include_router(health.router, prefix=settings.api_prefix, tags=["Health"])
+
+
+@app.on_event("startup")
+async def startup_event():
+    """Run on application startup"""
+    print(f"🚀 {settings.app_name} v{settings.app_version} starting up...")
+    print(f"📝 Documentation available at: http://localhost:8000/docs")
+
+
+@app.on_event("shutdown")
+async def shutdown_event():
+    """Run on application shutdown"""
+    print(f"👋 {settings.app_name} shutting down...")
