@@ -1,18 +1,19 @@
 """Vercel Blob storage service for file uploads and management"""
 
 import logging
-import asyncio
 from typing import Optional, BinaryIO
-from datetime import datetime, timedelta
+from datetime import datetime
 import httpx
 
 from ..config import settings
 
 logger = logging.getLogger(__name__)
 
+
 # Custom exceptions
 class BlobError(Exception):
     """Base exception for blob storage errors"""
+
     pass
 
 
@@ -300,9 +301,7 @@ class StorageService:
                 logger.error(f"Failed to delete {url}: {str(e)}")
                 failed.append(url)
 
-        logger.info(
-            f"Cleanup complete: {len(deleted)} deleted, {len(failed)} failed"
-        )
+        logger.info(f"Cleanup complete: {len(deleted)} deleted, {len(failed)} failed")
 
         return {
             "deleted": deleted,

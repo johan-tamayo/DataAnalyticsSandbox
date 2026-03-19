@@ -1,7 +1,7 @@
 """Orchestration service for complete chat flow"""
 
 import logging
-from typing import Dict, List, Any, Optional, AsyncIterator
+from typing import Dict, List, Any, Optional
 from uuid import UUID
 from datetime import datetime
 
@@ -15,8 +15,8 @@ from app.models.code_execution import CodeExecution, ExecutionStatus
 from app.models.artifact import Artifact, ArtifactType
 from app.models.uploaded_file import UploadedFile
 from app.services.llm import LLMService, get_llm_service
-from app.services.sandbox import SandboxService, sandbox_service
-from app.services.storage import StorageService, storage_service
+from app.services.sandbox import SandboxService
+from app.services.storage import StorageService
 from app.utils.code_validator import validate_code
 
 logger = logging.getLogger(__name__)
@@ -24,11 +24,13 @@ logger = logging.getLogger(__name__)
 
 class OrchestrationError(Exception):
     """Base exception for orchestration errors"""
+
     pass
 
 
 class SessionNotFoundError(OrchestrationError):
     """Raised when session is not found"""
+
     pass
 
 
@@ -124,7 +126,7 @@ class Orchestrator:
                     db, session_id, assistant_response
                 )
                 logger.info(f"No code generated, assistant message saved: {assistant_msg.id}")
-                
+
                 return {
                     "user_message_id": str(user_msg.id),
                     "assistant_message_id": str(assistant_msg.id),
@@ -144,7 +146,7 @@ class Orchestrator:
                 # Save assistant message with validation error
                 error_response = f"{assistant_response}\n\n**Note:** The generated code has validation errors and cannot be executed: {', '.join(validation_result['errors'])}"
                 assistant_msg = await self._save_assistant_message(db, session_id, error_response)
-                
+
                 return {
                     "user_message_id": str(user_msg.id),
                     "assistant_message_id": str(assistant_msg.id),
@@ -159,7 +161,7 @@ class Orchestrator:
                     "artifacts": [],
                     "assistant_response": error_response,
                 }
-            
+
             if not validation_result["safe"]:
                 logger.warning(f"Code has safety warnings: {validation_result['warnings']}")
                 # Log warnings but continue execution (sandbox is isolated)
@@ -271,22 +273,26 @@ class Orchestrator:
         # Build file context for LLM
         file_context = []
         for file in session.uploaded_files:
-            file_context.append({
-                "filename": file.filename,
-                "original_filename": file.original_filename,
-                "blob_url": file.blob_url,
-                "mime_type": file.mime_type,
-                "file_metadata": file.file_metadata or {},
-            })
+            file_context.append(
+                {
+                    "filename": file.filename,
+                    "original_filename": file.original_filename,
+                    "blob_url": file.blob_url,
+                    "mime_type": file.mime_type,
+                    "file_metadata": file.file_metadata or {},
+                }
+            )
 
         # Build conversation history (last 10 messages)
         conversation_history = []
         messages = sorted(session.messages, key=lambda m: m.created_at)
         for msg in messages[-10:]:  # Limit to last 10 messages
-            conversation_history.append({
-                "role": msg.role.value,
-                "content": msg.content,
-            })
+            conversation_history.append(
+                {
+                    "role": msg.role.value,
+                    "content": msg.content,
+                }
+            )
 
         logger.info(
             f"Loaded session context: {len(file_context)} files, "
@@ -404,26 +410,35 @@ class Orchestrator:
         try:
             # Download files from Blob storage and prepare for sandbox
             files_for_sandbox = {}
-            
+
             if uploaded_files:
                 import httpx
-                logger.info(f"Downloading {len(uploaded_files)} files from Blob storage for sandbox")
-                
+
+                logger.info(
+                    f"Downloading {len(uploaded_files)} files from Blob storage for sandbox"
+                )
+
                 async with httpx.AsyncClient(verify=False) as client:
                     for file in uploaded_files:
                         try:
                             # Download file from Blob storage
                             response = await client.get(file.blob_url, timeout=30.0)
-                            
+
                             if response.status_code == 200:
                                 # Use original filename for sandbox
                                 files_for_sandbox[file.original_filename] = response.content
-                                logger.info(f"Downloaded file for sandbox: {file.original_filename} ({len(response.content)} bytes)")
+                                logger.info(
+                                    f"Downloaded file for sandbox: {file.original_filename} ({len(response.content)} bytes)"
+                                )
                             else:
-                                logger.warning(f"Failed to download file {file.original_filename} (HTTP {response.status_code})")
-                        
+                                logger.warning(
+                                    f"Failed to download file {file.original_filename} (HTTP {response.status_code})"
+                                )
+
                         except Exception as e:
-                            logger.warning(f"Error downloading file {file.original_filename}: {str(e)}")
+                            logger.warning(
+                                f"Error downloading file {file.original_filename}: {str(e)}"
+                            )
                             # Continue with other files even if one fails
 
             # Execute code with downloaded files
@@ -440,7 +455,7 @@ class Orchestrator:
             code_exec.status = ExecutionStatus.FAILED
             code_exec.error_message = str(e)
             await db.flush()
-            
+
             # Return error result
             return {
                 "success": False,
@@ -475,18 +490,18 @@ class Orchestrator:
             try:
                 artifact_type_str = artifact_data.get("type", "")
                 artifact_format = artifact_data.get("format", "")
-                
+
                 # Decode artifact data
                 artifact_bytes = self.sandbox_service.decode_artifact_data(artifact_data)
-                
+
                 # Determine artifact type
                 artifact_type = self._map_artifact_type(artifact_type_str, artifact_format)
-                
+
                 # Generate filename
                 timestamp = datetime.utcnow().strftime("%Y%m%d_%H%M%S")
                 extension = artifact_format or self._get_extension_from_type(artifact_type_str)
                 filename = f"artifact_{timestamp}_{idx}.{extension}"
-                
+
                 # Upload to Vercel Blob
                 blob_result = await self.storage_service.upload_file_from_bytes(
                     file_bytes=artifact_bytes,
@@ -494,9 +509,9 @@ class Orchestrator:
                     content_type=artifact_type_str,
                     folder=f"sessions/{session_id}/artifacts",
                 )
-                
+
                 logger.info(f"Artifact uploaded to Blob: {blob_result['url']}")
-                
+
                 # Create artifact record
                 artifact = Artifact(
                     session_id=session_id,
@@ -507,10 +522,10 @@ class Orchestrator:
                     file_size=blob_result["size"],
                     mime_type=artifact_type_str or "application/octet-stream",
                 )
-                
+
                 db.add(artifact)
                 created_artifacts.append(artifact)
-                
+
             except Exception as e:
                 logger.error(f"Failed to process artifact {idx}: {str(e)}", exc_info=True)
                 # Continue processing other artifacts even if one fails
@@ -646,7 +661,7 @@ class Orchestrator:
 
             # Generate fixed code using LLM
             error_message = code_exec.error_message or code_exec.stderr or "Unknown error"
-            
+
             # Get original user request from message history
             user_request = "Fix the code"
             for msg in reversed(session_context["conversation_history"]):
@@ -664,15 +679,13 @@ class Orchestrator:
             logger.info(f"Generated fixed code for execution {code_execution_id}")
 
             # Save new assistant message with fixed code
-            assistant_response = f"I've fixed the error. Here's the corrected code:\n\n```python\n{fixed_code}\n```"
-            assistant_msg = await self._save_assistant_message(
-                db, session_id, assistant_response
+            assistant_response = (
+                f"I've fixed the error. Here's the corrected code:\n\n```python\n{fixed_code}\n```"
             )
+            assistant_msg = await self._save_assistant_message(db, session_id, assistant_response)
 
             # Create new code execution
-            new_code_exec = await self._create_code_execution(
-                db, assistant_msg.id, fixed_code
-            )
+            new_code_exec = await self._create_code_execution(db, assistant_msg.id, fixed_code)
 
             # Execute the fixed code
             execution_result = await self._execute_code_in_sandbox(
@@ -759,11 +772,13 @@ class Orchestrator:
         total_messages = len(session.messages)
         total_executions = sum(1 for msg in session.messages if msg.code_execution)
         successful_executions = sum(
-            1 for msg in session.messages
+            1
+            for msg in session.messages
             if msg.code_execution and msg.code_execution.status == ExecutionStatus.SUCCESS
         )
         failed_executions = sum(
-            1 for msg in session.messages
+            1
+            for msg in session.messages
             if msg.code_execution and msg.code_execution.status == ExecutionStatus.FAILED
         )
         total_artifacts = len(session.artifacts)

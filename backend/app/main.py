@@ -39,14 +39,17 @@ app.include_router(websocket.router, prefix=settings.api_prefix, tags=["WebSocke
 async def startup_event():
     """Run on application startup"""
     print(f"🚀 {settings.app_name} v{settings.app_version} starting up...")
-    print(f"📝 Documentation available at: http://localhost:8000/docs")
-    print(f"🗄️  Database: {settings.database_url.split('@')[-1] if '@' in settings.database_url else 'Not configured'}")
+    print("📝 Documentation available at: http://localhost:8000/docs")
+    print(
+        f"🗄️  Database: {settings.database_url.split('@')[-1] if '@' in settings.database_url else 'Not configured'}"
+    )
 
 
 @app.on_event("shutdown")
 async def shutdown_event():
     """Run on application shutdown"""
     from app.db import engine
+
     print(f"👋 {settings.app_name} shutting down...")
     print("🗄️  Closing database connections...")
     engine.dispose()

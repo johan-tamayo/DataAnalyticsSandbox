@@ -3,7 +3,6 @@
 import pytest
 from io import BytesIO
 from unittest.mock import Mock, AsyncMock, patch
-from datetime import datetime
 
 from app.services.storage import StorageService, storage_service
 from vercel_blob import BlobRequestError
@@ -165,9 +164,7 @@ class TestStorageService:
             result = await storage.delete_file(url)
 
             assert result is True
-            mock_delete.assert_called_once_with(
-                url, options={"token": "test-token"}
-            )
+            mock_delete.assert_called_once_with(url, options={"token": "test-token"})
 
     @pytest.mark.asyncio
     async def test_delete_file_no_token(self):
