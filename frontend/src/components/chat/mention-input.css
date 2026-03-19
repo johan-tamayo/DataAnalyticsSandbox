@@ -1,0 +1,121 @@
+/* React Mentions Styles */
+.mention-input {
+  width: 100%;
+  background: transparent;
+  border-radius: 0.5rem;
+}
+
+.mention-input__control {
+  min-height: 60px;
+  max-height: 200px;
+  font-size: 0.875rem;
+  line-height: 1.5rem;
+  border: 1px solid var(--border);
+  border-radius: 0.5rem;
+  background: var(--background);
+}
+
+/*
+ * Textarea sits on top — text is visible here.
+ * Background is transparent so the highlighter's
+ * mention background colors show through.
+ */
+.mention-input__input {
+  padding: 0.75rem;
+  outline: none;
+  border: none;
+  overflow: auto;
+  color: var(--foreground);
+  caret-color: var(--foreground);
+  background: transparent;
+  font-family: inherit;
+  font-size: inherit;
+  line-height: inherit;
+}
+
+.mention-input__input::placeholder {
+  color: var(--muted-foreground);
+}
+
+.mention-input__input:disabled {
+  cursor: not-allowed;
+  opacity: 0.5;
+}
+
+/* Highlighter sits behind the textarea */
+.mention-input__highlighter {
+  padding: 0.75rem;
+  border: none;
+  overflow: hidden;
+  font-family: inherit;
+  font-size: inherit;
+  line-height: inherit;
+}
+
+/* ── Suggestions dropdown ── */
+.mention-input__suggestions {
+  background-color: var(--popover) !important;
+  border: 1px solid var(--border) !important;
+  border-radius: 0.5rem !important;
+  max-height: 200px;
+  overflow: auto;
+  z-index: 50 !important;
+  margin-top: 0.25rem;
+  box-shadow:
+    0 4px 16px -2px rgb(0 0 0 / 0.12),
+    0 2px 6px -1px rgb(0 0 0 / 0.08);
+}
+
+.dark .mention-input__suggestions {
+  border-color: oklch(0.5 0.02 255 / 40%) !important;
+  box-shadow:
+    0 4px 24px -2px rgb(0 0 0 / 0.5),
+    0 0 0 1px oklch(0.5 0.02 255 / 25%);
+}
+
+.mention-input__suggestions__list {
+  margin: 0;
+  padding: 0.25rem;
+  list-style: none;
+}
+
+/* ── Suggestion items ── */
+.mention-input__suggestions__item {
+  padding: 0.5rem 0.75rem;
+  border-radius: 0.375rem;
+  cursor: pointer;
+  transition: background-color 0.15s;
+  color: var(--popover-foreground) !important;
+}
+
+.mention-input__suggestions__item * {
+  color: inherit !important;
+}
+
+.mention-input__suggestions__item:hover,
+.mention-input__suggestions__item--focused {
+  background-color: var(--accent);
+}
+
+.mention-input__suggestions__item:hover *,
+.mention-input__suggestions__item--focused * {
+  color: var(--accent-foreground) !important;
+}
+
+/*
+ * Inline mention highlight — rendered in the highlighter layer
+ * behind the textarea. Only background-color is visible since
+ * the textarea text sits on top. This creates a Slack-style
+ * colored background "pill" behind @mention text.
+ */
+.mention-input__mention,
+.mention-input__highlighter strong {
+  background-color: oklch(0.55 0.18 255 / 20%) !important;
+  border-radius: 0.25rem !important;
+  font-style: normal !important;
+}
+
+.dark .mention-input__mention,
+.dark .mention-input__highlighter strong {
+  background-color: oklch(0.6 0.15 255 / 30%) !important;
+}

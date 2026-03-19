@@ -15,8 +15,8 @@ from app.models.code_execution import CodeExecution, ExecutionStatus
 from app.models.artifact import Artifact, ArtifactType
 from app.models.uploaded_file import UploadedFile
 from app.services.llm import LLMService, get_llm_service
-from app.services.sandbox import SandboxService
-from app.services.storage import StorageService
+from app.services.sandbox import SandboxService, sandbox_service as default_sandbox_service
+from app.services.storage import StorageService, storage_service as default_storage_service
 from app.utils.code_validator import validate_code
 
 logger = logging.getLogger(__name__)
@@ -52,8 +52,8 @@ class Orchestrator:
             storage_service: Storage service instance (uses singleton if not provided)
         """
         self.llm_service = llm_service or get_llm_service()
-        self.sandbox_service = sandbox_service or sandbox_service
-        self.storage_service = storage_service or storage_service
+        self.sandbox_service = sandbox_service or default_sandbox_service
+        self.storage_service = storage_service or default_storage_service
 
     async def process_user_message(
         self,

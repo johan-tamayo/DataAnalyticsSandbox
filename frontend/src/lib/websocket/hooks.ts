@@ -119,7 +119,7 @@ export function useWebSocket(sessionId: string) {
   }, [sessionId, handleMessage, setConnected, setConnecting, setError]);
 
   const sendMessage = useCallback(
-    (ws: ChatWebSocket | null, content: string) => {
+    (ws: ChatWebSocket | null, content: string, fileIds: string[] = []) => {
       if (!ws || !content.trim()) {
         return;
       }
@@ -134,10 +134,11 @@ export function useWebSocket(sessionId: string) {
         updated_at: new Date().toISOString(),
       });
 
-      // Send to server
+      // Send to server with file context
       ws.send({
         type: "user_message",
         content,
+        file_ids: fileIds.length > 0 ? fileIds : undefined,
       });
     },
     [sessionId, addMessage]

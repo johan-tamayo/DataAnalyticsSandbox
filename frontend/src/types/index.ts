@@ -19,3 +19,6 @@ export type {
 
 // Re-export session types
 export type { Session, SessionCreate, CreateSessionInput } from "./session";
+
+// Re-export file types
+export type { UploadedFile } from "./file";

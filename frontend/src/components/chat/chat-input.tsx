@@ -1,63 +1,73 @@
 "use client";
 
-import { useState, useRef, useEffect, type KeyboardEvent } from "react";
+import { useState, type KeyboardEvent } from "react";
 import { Send } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { Textarea } from "@/components/ui/textarea";
+import { MentionInput } from "./mention-input";
+import { useFileAttachmentStore } from "@/lib/store/file-attachment-store";
+import type { UploadedFile } from "@/types/file";
 
 interface ChatInputProps {
-  onSend: (message: string) => void;
+  sessionId: string;
+  availableFiles: UploadedFile[];
+  onSend: (message: string, fileIds: string[]) => void;
   disabled?: boolean;
   placeholder?: string;
 }
 
 export function ChatInput({
+  sessionId,
+  availableFiles,
   onSend,
   disabled = false,
-  placeholder = "Type your message...",
+  placeholder = "Type your message... Use @ to mention files",
 }: ChatInputProps) {
   const [message, setMessage] = useState("");
-  const textareaRef = useRef<HTMLTextAreaElement>(null);
+
+  const { getAttachments, addAttachment, clearAttachments } = useFileAttachmentStore();
+  const attachedFiles = getAttachments(sessionId);
 
   const handleSend = () => {
     if (!message.trim() || disabled) return;
 
-    onSend(message.trim());
+    const fileIds = attachedFiles.map((f) => f.id);
+    onSend(message.trim(), fileIds);
     setMessage("");
+    clearAttachments(sessionId);
+  };
 
-    // Reset textarea height
-    if (textareaRef.current) {
-      textareaRef.current.style.height = "auto";
+  const handleMentionAdd = (id: string, display: string) => {
+    const file = availableFiles.find((f) => f.id === id);
+    if (file) {
+      addAttachment(sessionId, {
+        id: file.id,
+        original_filename: file.original_filename,
+        file_size: file.file_size,
+      });
     }
   };
 
-  const handleKeyDown = (e: KeyboardEvent<HTMLTextAreaElement>) => {
+  const handleKeyDown = (e: KeyboardEvent) => {
     if (e.key === "Enter" && !e.shiftKey) {
       e.preventDefault();
       handleSend();
     }
   };
 
-  // Auto-resize textarea
-  useEffect(() => {
-    if (textareaRef.current) {
-      textareaRef.current.style.height = "auto";
-      textareaRef.current.style.height = `${textareaRef.current.scrollHeight}px`;
-    }
-  }, [message]);
-
   return (
     <div className="flex gap-2 items-end">
-      <Textarea
-        ref={textareaRef}
-        value={message}
-        onChange={(e) => setMessage(e.target.value)}
-        onKeyDown={handleKeyDown}
-        placeholder={placeholder}
-        disabled={disabled}
-        className="min-h-[60px] max-h-[200px] resize-none"
-        rows={1}
-      />
+      <div className="flex-1">
+        <MentionInput
+          value={message}
+          onChange={setMessage}
+          onKeyDown={handleKeyDown}
+          placeholder={placeholder}
+          disabled={disabled}
+          availableFiles={availableFiles}
+          onMentionAdd={handleMentionAdd}
+        />
+      </div>
+
       <Button
         onClick={handleSend}
         disabled={disabled || !message.trim()}

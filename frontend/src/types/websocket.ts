@@ -7,6 +7,7 @@ export type ClientMessage =
   | {
       type: "user_message";
       content: string;
+      file_ids?: string[];
     }
   | {
       type: "stop_generation";

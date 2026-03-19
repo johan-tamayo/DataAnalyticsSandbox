@@ -9,6 +9,7 @@ import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { AlertCircle, Wifi, WifiOff } from "lucide-react";
 import { $api } from "@/lib/api/query-client";
+import { useSessionFiles } from "@/hooks/use-files";
 import type { ChatWebSocket } from "@/lib/websocket/client";
 
 interface ChatContainerProps {
@@ -30,6 +31,8 @@ export function ChatContainer({ sessionId }: ChatContainerProps) {
     },
   });
 
+  const { data: availableFiles } = useSessionFiles(sessionId);
+
   // Initialize: Load history (only once when data arrives)
   useEffect(() => {
     if (messageHistory) {
@@ -46,8 +49,8 @@ export function ChatContainer({ sessionId }: ChatContainerProps) {
     };
   }, [sessionId, connect]);
 
-  const handleSendMessage = (content: string) => {
-    sendMessage(wsRef.current, content);
+  const handleSendMessage = (content: string, fileIds: string[]) => {
+    sendMessage(wsRef.current, content, fileIds);
   };
 
   return (
@@ -97,13 +100,15 @@ export function ChatContainer({ sessionId }: ChatContainerProps) {
       <div className="border-t p-4">
         <div className="max-w-3xl mx-auto">
           <ChatInput
+            sessionId={sessionId}
+            availableFiles={availableFiles ?? []}
             onSend={handleSendMessage}
             disabled={!isConnected || isStreaming}
             placeholder={
               isStreaming
                 ? "Waiting for response..."
                 : isConnected
-                  ? "Ask a question about your data..."
+                  ? "Ask a question about your data... Use @ to mention files"
                   : "Connecting..."
             }
           />

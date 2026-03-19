@@ -7,6 +7,7 @@ import { Button } from "@/components/ui/button";
 import { ArrowLeft } from "lucide-react";
 import { $api } from "@/lib/api/query-client";
 import { ChatContainer } from "@/components/chat/chat-container";
+import { FileManager } from "@/components/files";
 
 interface SessionPageProps {
   params: Promise<{
@@ -47,6 +48,8 @@ export default function SessionPage({ params }: SessionPageProps) {
           href: `/projects/${projectId}/sessions/${sessionId}`,
         },
       ]}
+      rightPanel={<FileManager sessionId={sessionId} />}
+      rightPanelWidth="lg"
     >
       <div className="h-full">
         <ChatContainer sessionId={sessionId} />

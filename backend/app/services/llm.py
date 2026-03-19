@@ -16,10 +16,7 @@ class LLMService:
         """Initialize OpenAI client"""
         # Create httpx client with SSL verification disabled (for development only)
         http_client = httpx.AsyncClient(verify=False)
-        self.client = AsyncOpenAI(
-            api_key=settings.openai_api_key,
-            http_client=http_client
-        )
+        self.client = AsyncOpenAI(api_key=settings.openai_api_key, http_client=http_client)
         self.model = settings.openai_model
 
     def generate_code(
@@ -98,12 +95,11 @@ class LLMService:
         messages.append({"role": "system", "content": system_prompt})
 
         # Add conversation history (limit to last 10 messages to avoid token limits)
-        recent_history = conversation_history[-10:] if len(conversation_history) > 10 else conversation_history
+        recent_history = (
+            conversation_history[-10:] if len(conversation_history) > 10 else conversation_history
+        )
         for msg in recent_history:
-            messages.append({
-                "role": msg["role"],
-                "content": msg["content"]
-            })
+            messages.append({"role": msg["role"], "content": msg["content"]})
 
         # Add current user message
         messages.append({"role": "user", "content": user_message})
@@ -148,22 +144,26 @@ Output format:
             context_section = "\n\n**Available Data Files:**\n"
             for file_info in file_context:
                 context_section += f"\n- **{file_info.get('filename', 'Unknown')}**"
-                
-                metadata = file_info.get('file_metadata', {})
+
+                metadata = file_info.get("file_metadata", {})
                 if metadata:
                     context_section += f"\n  - Rows: {metadata.get('row_count', 'unknown')}"
                     context_section += f"\n  - Columns: {metadata.get('column_count', 'unknown')}"
-                    
-                    if 'columns' in metadata:
-                        context_section += "\n  - Column names and types:"
-                        for col_name, col_type in metadata.get('columns', {}).items():
-                            context_section += f"\n    - `{col_name}`: {col_type}"
-                    
-                    if 'summary_stats' in metadata:
+
+                    if "columns" in metadata:
+                        columns = metadata.get("columns", [])
+                        if columns and isinstance(columns, list):
+                            context_section += "\n  - Column names and types:"
+                            for col_info in columns:
+                                col_name = col_info.get("name", "unknown")
+                                col_type = col_info.get("dtype", "unknown")
+                                context_section += f"\n    - `{col_name}`: {col_type}"
+
+                    if "summary_stats" in metadata:
                         context_section += "\n  - Summary statistics available"
 
             context_section += "\n\nWhen writing code, use these exact filenames and column names. Load data files using pandas with appropriate methods (read_csv, read_excel, etc.)."
-            
+
             base_prompt += context_section
 
         return base_prompt
@@ -236,9 +236,7 @@ Output format:
 Please provide corrected code that fixes this error. Explain what was wrong and how you fixed it."""
 
         messages = self._build_messages(
-            error_fix_prompt,
-            conversation_history=[],
-            file_context=file_context
+            error_fix_prompt, conversation_history=[], file_context=file_context
         )
 
         response = await self._complete(messages)
@@ -258,12 +256,9 @@ Please provide corrected code that fixes this error. Explain what was wrong and 
         messages: List[ChatCompletionMessageParam] = [
             {
                 "role": "system",
-                "content": "You are a helpful assistant that explains Python code in clear, simple terms."
+                "content": "You are a helpful assistant that explains Python code in clear, simple terms.",
             },
-            {
-                "role": "user",
-                "content": f"Explain what this code does:\n\n```python\n{code}\n```"
-            }
+            {"role": "user", "content": f"Explain what this code does:\n\n```python\n{code}\n```"},
         ]
 
         return await self._complete(messages)
@@ -289,13 +284,11 @@ Format your response as a JSON array of strings, for example:
 ["Explore correlation between variables", "Check for outliers", "Create distribution plots"]"""
 
         messages = self._build_messages(
-            suggestion_prompt,
-            conversation_history=conversation_history,
-            file_context=file_context
+            suggestion_prompt, conversation_history=conversation_history, file_context=file_context
         )
 
         response = await self._complete(messages)
-        
+
         try:
             # Try to parse JSON response
             suggestions = json.loads(response)
@@ -303,11 +296,13 @@ Format your response as a JSON array of strings, for example:
                 return suggestions
         except json.JSONDecodeError:
             # Fall back to parsing line by line
-            lines = response.strip().split('\n')
+            lines = response.strip().split("\n")
             suggestions = [
-                line.strip('- "[]').strip() 
-                for line in lines 
-                if line.strip() and not line.strip().startswith('[') and not line.strip().endswith(']')
+                line.strip('- "[]').strip()
+                for line in lines
+                if line.strip()
+                and not line.strip().startswith("[")
+                and not line.strip().endswith("]")
             ]
             return suggestions[:5]  # Limit to 5 suggestions
 
