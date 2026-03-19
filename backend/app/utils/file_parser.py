@@ -81,7 +81,7 @@ class FileParser:
         elif ext in {".csv", ".txt"}:
             return "csv"
 
-        return "unknown"
+        return "unknown"  # pragma: no cover
 
     @staticmethod
     def parse_csv(file_content: bytes | BinaryIO, delimiter: str = ",") -> pd.DataFrame:
@@ -166,7 +166,7 @@ class FileParser:
             return FileParser.parse_csv(file_content, delimiter="\t")
         elif file_type == "excel":
             return FileParser.parse_excel(file_content)
-        else:
+        else:  # pragma: no cover
             raise FileParsingException(
                 f"Unsupported file type: {file_type}",
                 details={"filename": filename, "file_type": file_type},

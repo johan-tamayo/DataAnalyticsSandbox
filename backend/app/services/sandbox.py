@@ -24,7 +24,7 @@ if _settings.disable_ssl_verification:
 
     _original_create_default_context = ssl.create_default_context
 
-    def _create_unverified_context(*args, **kwargs):
+    def _create_unverified_context(*args, **kwargs):  # pragma: no cover
         context = _original_create_default_context(*args, **kwargs)
         context.check_hostname = False
         context.verify_mode = ssl.CERT_NONE

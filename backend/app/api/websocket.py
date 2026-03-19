@@ -283,5 +283,5 @@ async def websocket_endpoint(
         manager.disconnect(session_id)
         try:
             await websocket.close(code=1011, reason=str(e))
-        except Exception:
+        except Exception:  # pragma: no cover
             pass

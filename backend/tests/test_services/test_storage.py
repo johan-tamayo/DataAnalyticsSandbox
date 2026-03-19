@@ -1,314 +1,371 @@
-"""Tests for Vercel Blob storage service"""
+"""Tests for StorageService (httpx-based Vercel Blob implementation)."""
 
 import pytest
 from io import BytesIO
-from unittest.mock import Mock, AsyncMock, patch
+from unittest.mock import AsyncMock, MagicMock, patch
 
-from app.services.storage import StorageService, storage_service
-from vercel_blob import BlobRequestError
+from app.services.storage import StorageService, BlobError
 
 
 @pytest.fixture
 def storage():
-    """Create a storage service instance for testing"""
-    service = StorageService()
-    service.token = "test-token"
+    """Create a storage service with a test token."""
+    with patch("app.services.storage.settings") as mock_settings:
+        mock_settings.vercel_blob_token = "test-token"
+        mock_settings.max_file_size_mb = 100
+        service = StorageService()
     return service
 
 
 @pytest.fixture
-def mock_blob_response():
-    """Mock blob response object"""
-    blob = Mock()
-    blob.url = "https://blob.vercel-storage.com/test-file.txt"
-    blob.pathname = "test-folder/test-file.txt"
-    blob.size = 1024
-    return blob
-
-
-@pytest.fixture
-def mock_head_response():
-    """Mock head response object"""
-    metadata = Mock()
-    metadata.url = "https://blob.vercel-storage.com/test-file.txt"
-    metadata.size = 1024
-    metadata.uploadedAt = "2024-03-15T12:00:00Z"
-    metadata.contentType = "text/plain"
-    return metadata
-
-
-class TestStorageService:
-    """Test cases for StorageService"""
-
-    def test_initialization(self):
-        """Test service initializes correctly"""
+def storage_no_token():
+    """Create a storage service without a token."""
+    with patch("app.services.storage.settings") as mock_settings:
+        mock_settings.vercel_blob_token = ""
+        mock_settings.max_file_size_mb = 100
         service = StorageService()
-        assert service.token is not None or service.token == ""
+    return service
 
-    def test_initialization_without_token(self):
-        """Test initialization warning when token is not set"""
-        with patch("app.services.storage.settings") as mock_settings:
-            mock_settings.vercel_blob_token = ""
-            service = StorageService()
-            assert service.token == ""
+
+def _mock_httpx_response(status_code=200, json_data=None, text="", headers=None):
+    """Helper to build a mock httpx response."""
+    resp = MagicMock()
+    resp.status_code = status_code
+    resp.json.return_value = json_data or {}
+    resp.text = text
+    resp.headers = headers or {}
+    return resp
+
+
+class TestStorageServiceInit:
+    def test_initialization_with_token(self, storage):
+        assert storage.token == "test-token"
+        assert storage.api_url == "https://blob.vercel-storage.com"
+
+    def test_initialization_without_token(self, storage_no_token):
+        assert storage_no_token.token == ""
+
+
+class TestUploadFile:
+    @pytest.mark.asyncio
+    async def test_success(self, storage):
+        file_content = BytesIO(b"test content")
+        mock_response = _mock_httpx_response(
+            200, {"url": "https://blob.example.com/file.txt", "size": 12}
+        )
+
+        mock_client = AsyncMock()
+        mock_client.__aenter__ = AsyncMock(return_value=mock_client)
+        mock_client.__aexit__ = AsyncMock(return_value=False)
+        mock_client.put = AsyncMock(return_value=mock_response)
+
+        with patch("httpx.AsyncClient", return_value=mock_client):
+            result = await storage.upload_file(file_content, "file.txt", "text/plain", "folder")
+
+        assert result["url"] == "https://blob.example.com/file.txt"
+        assert result["pathname"] == "folder/file.txt"
+        assert "uploaded_at" in result
 
     @pytest.mark.asyncio
-    async def test_upload_file_success(self, storage, mock_blob_response):
-        """Test successful file upload"""
-        file_content = BytesIO(b"test content")
-        filename = "test-file.txt"
+    async def test_without_folder(self, storage):
+        file_content = BytesIO(b"data")
+        mock_response = _mock_httpx_response(200, {"url": "https://blob.example.com/file.txt"})
 
-        with patch("app.services.storage.put", new_callable=AsyncMock) as mock_put:
-            mock_put.return_value = mock_blob_response
+        mock_client = AsyncMock()
+        mock_client.__aenter__ = AsyncMock(return_value=mock_client)
+        mock_client.__aexit__ = AsyncMock(return_value=False)
+        mock_client.put = AsyncMock(return_value=mock_response)
 
-            result = await storage.upload_file(
-                file_content=file_content,
-                filename=filename,
-                content_type="text/plain",
-                folder="test-folder",
-            )
+        with patch("httpx.AsyncClient", return_value=mock_client):
+            result = await storage.upload_file(file_content, "file.txt")
 
-            assert result["url"] == mock_blob_response.url
-            assert result["pathname"] == mock_blob_response.pathname
-            assert result["size"] == mock_blob_response.size
-            assert "uploaded_at" in result
-
-            mock_put.assert_called_once()
-            call_args = mock_put.call_args
-            assert call_args[1]["pathname"] == "test-folder/test-file.txt"
-            assert call_args[1]["body"] == b"test content"
-            assert call_args[1]["options"]["access"] == "public"
-            assert call_args[1]["options"]["token"] == "test-token"
-            assert call_args[1]["options"]["contentType"] == "text/plain"
+        assert result["pathname"] == "file.txt"
 
     @pytest.mark.asyncio
-    async def test_upload_file_without_folder(self, storage, mock_blob_response):
-        """Test file upload without folder parameter"""
-        file_content = BytesIO(b"test content")
-        filename = "test-file.txt"
-
-        with patch("app.services.storage.put", new_callable=AsyncMock) as mock_put:
-            mock_put.return_value = mock_blob_response
-
-            result = await storage.upload_file(
-                file_content=file_content,
-                filename=filename,
-            )
-
-            assert result["url"] == mock_blob_response.url
-            call_args = mock_put.call_args
-            assert call_args[1]["pathname"] == "test-file.txt"
-
-    @pytest.mark.asyncio
-    async def test_upload_file_no_token(self):
-        """Test upload fails without token"""
-        storage = StorageService()
-        storage.token = ""
-
-        file_content = BytesIO(b"test content")
-
+    async def test_no_token_raises(self, storage_no_token):
+        file_content = BytesIO(b"data")
         with pytest.raises(ValueError, match="Vercel Blob token not configured"):
-            await storage.upload_file(file_content, "test.txt")
+            await storage_no_token.upload_file(file_content, "file.txt")
 
     @pytest.mark.asyncio
-    async def test_upload_file_blob_error(self, storage):
-        """Test upload handles BlobError"""
-        file_content = BytesIO(b"test content")
+    async def test_http_error_raises(self, storage):
+        file_content = BytesIO(b"data")
+        mock_response = _mock_httpx_response(500, text="Internal Server Error")
 
-        with patch("app.services.storage.put", new_callable=AsyncMock) as mock_put:
-            mock_put.side_effect = BlobRequestError("Upload failed")
+        mock_client = AsyncMock()
+        mock_client.__aenter__ = AsyncMock(return_value=mock_client)
+        mock_client.__aexit__ = AsyncMock(return_value=False)
+        mock_client.put = AsyncMock(return_value=mock_response)
 
-            with pytest.raises((BlobRequestError, Exception)):
-                await storage.upload_file(file_content, "test.txt")
+        with patch("httpx.AsyncClient", return_value=mock_client):
+            with pytest.raises(BlobError, match="Upload failed"):
+                await storage.upload_file(file_content, "file.txt")
 
+
+class TestUploadFileFromBytes:
     @pytest.mark.asyncio
-    async def test_upload_file_from_bytes_success(self, storage, mock_blob_response):
-        """Test successful file upload from bytes"""
-        file_bytes = b"test content bytes"
-        filename = "test-file.txt"
+    async def test_success(self, storage):
+        mock_response = _mock_httpx_response(
+            201, {"url": "https://blob.example.com/data.bin", "size": 5}
+        )
 
-        with patch("app.services.storage.put", new_callable=AsyncMock) as mock_put:
-            mock_put.return_value = mock_blob_response
+        mock_client = AsyncMock()
+        mock_client.__aenter__ = AsyncMock(return_value=mock_client)
+        mock_client.__aexit__ = AsyncMock(return_value=False)
+        mock_client.put = AsyncMock(return_value=mock_response)
 
+        with patch("httpx.AsyncClient", return_value=mock_client):
             result = await storage.upload_file_from_bytes(
-                file_bytes=file_bytes,
-                filename=filename,
-                content_type="text/plain",
-                folder="test-folder",
+                b"bytes", "data.bin", "application/octet-stream", "uploads"
             )
 
-            assert result["url"] == mock_blob_response.url
-            assert result["pathname"] == mock_blob_response.pathname
-            assert result["size"] == mock_blob_response.size
-
-            mock_put.assert_called_once()
-            call_args = mock_put.call_args
-            assert call_args[1]["pathname"] == "test-folder/test-file.txt"
-            assert call_args[1]["body"] == file_bytes
+        assert result["url"] == "https://blob.example.com/data.bin"
+        assert result["pathname"] == "uploads/data.bin"
 
     @pytest.mark.asyncio
-    async def test_upload_file_from_bytes_no_token(self):
-        """Test upload from bytes fails without token"""
-        storage = StorageService()
-        storage.token = ""
-
+    async def test_no_token_raises(self, storage_no_token):
         with pytest.raises(ValueError, match="Vercel Blob token not configured"):
-            await storage.upload_file_from_bytes(b"test", "test.txt")
+            await storage_no_token.upload_file_from_bytes(b"data", "file.bin")
+
+
+class TestDeleteFile:
+    @pytest.mark.asyncio
+    async def test_success(self, storage):
+        mock_response = _mock_httpx_response(200)
+
+        mock_client = AsyncMock()
+        mock_client.__aenter__ = AsyncMock(return_value=mock_client)
+        mock_client.__aexit__ = AsyncMock(return_value=False)
+        mock_client.delete = AsyncMock(return_value=mock_response)
+
+        with patch("httpx.AsyncClient", return_value=mock_client):
+            result = await storage.delete_file("https://blob.example.com/file.txt")
+
+        assert result is True
 
     @pytest.mark.asyncio
-    async def test_delete_file_success(self, storage):
-        """Test successful file deletion"""
-        url = "https://blob.vercel-storage.com/test-file.txt"
+    async def test_204_accepted(self, storage):
+        mock_response = _mock_httpx_response(204)
 
-        with patch("app.services.storage.delete", new_callable=AsyncMock) as mock_delete:
-            result = await storage.delete_file(url)
+        mock_client = AsyncMock()
+        mock_client.__aenter__ = AsyncMock(return_value=mock_client)
+        mock_client.__aexit__ = AsyncMock(return_value=False)
+        mock_client.delete = AsyncMock(return_value=mock_response)
 
-            assert result is True
-            mock_delete.assert_called_once_with(url, options={"token": "test-token"})
+        with patch("httpx.AsyncClient", return_value=mock_client):
+            result = await storage.delete_file("https://blob.example.com/file.txt")
+
+        assert result is True
 
     @pytest.mark.asyncio
-    async def test_delete_file_no_token(self):
-        """Test delete fails without token"""
-        storage = StorageService()
-        storage.token = ""
-
+    async def test_no_token_raises(self, storage_no_token):
         with pytest.raises(ValueError, match="Vercel Blob token not configured"):
-            await storage.delete_file("https://example.com/file.txt")
+            await storage_no_token.delete_file("https://example.com/file.txt")
 
     @pytest.mark.asyncio
-    async def test_delete_file_blob_error(self, storage):
-        """Test delete handles BlobError"""
-        url = "https://blob.vercel-storage.com/test-file.txt"
+    async def test_http_error_raises(self, storage):
+        mock_response = _mock_httpx_response(404, text="Not Found")
 
-        with patch("app.services.storage.delete", new_callable=AsyncMock) as mock_delete:
-            mock_delete.side_effect = BlobRequestError("Delete failed")
+        mock_client = AsyncMock()
+        mock_client.__aenter__ = AsyncMock(return_value=mock_client)
+        mock_client.__aexit__ = AsyncMock(return_value=False)
+        mock_client.delete = AsyncMock(return_value=mock_response)
 
-            with pytest.raises((BlobRequestError, Exception)):
-                await storage.delete_file(url)
+        with patch("httpx.AsyncClient", return_value=mock_client):
+            with pytest.raises(BlobError, match="Delete failed"):
+                await storage.delete_file("https://blob.example.com/file.txt")
+
+
+class TestGetFileMetadata:
+    @pytest.mark.asyncio
+    async def test_success(self, storage):
+        mock_response = _mock_httpx_response(
+            200,
+            headers={
+                "content-length": "1024",
+                "content-type": "text/plain",
+                "last-modified": "Fri, 20 Mar 2026 12:00:00 GMT",
+            },
+        )
+
+        mock_client = AsyncMock()
+        mock_client.__aenter__ = AsyncMock(return_value=mock_client)
+        mock_client.__aexit__ = AsyncMock(return_value=False)
+        mock_client.head = AsyncMock(return_value=mock_response)
+
+        with patch("httpx.AsyncClient", return_value=mock_client):
+            result = await storage.get_file_metadata("https://blob.example.com/file.txt")
+
+        assert result is not None
+        assert result["url"] == "https://blob.example.com/file.txt"
+        assert result["size"] == 1024
+        assert result["content_type"] == "text/plain"
 
     @pytest.mark.asyncio
-    async def test_get_file_metadata_success(self, storage, mock_head_response):
-        """Test successful metadata retrieval"""
-        url = "https://blob.vercel-storage.com/test-file.txt"
+    async def test_not_found_returns_none(self, storage):
+        mock_response = _mock_httpx_response(404)
 
-        with patch("app.services.storage.head", new_callable=AsyncMock) as mock_head:
-            mock_head.return_value = mock_head_response
+        mock_client = AsyncMock()
+        mock_client.__aenter__ = AsyncMock(return_value=mock_client)
+        mock_client.__aexit__ = AsyncMock(return_value=False)
+        mock_client.head = AsyncMock(return_value=mock_response)
 
-            result = await storage.get_file_metadata(url)
+        with patch("httpx.AsyncClient", return_value=mock_client):
+            result = await storage.get_file_metadata("https://blob.example.com/missing.txt")
 
-            assert result["url"] == mock_head_response.url
-            assert result["size"] == mock_head_response.size
-            assert result["uploaded_at"] == mock_head_response.uploadedAt
-            assert result["content_type"] == mock_head_response.contentType
-
-            mock_head.assert_called_once_with(url, options={"token": "test-token"})
+        assert result is None
 
     @pytest.mark.asyncio
-    async def test_get_file_metadata_not_found(self, storage):
-        """Test metadata retrieval for non-existent file"""
-        url = "https://blob.vercel-storage.com/missing-file.txt"
-
-        with patch("app.services.storage.head", new_callable=AsyncMock) as mock_head:
-            mock_head.side_effect = BlobRequestError("Not found")
-
-            result = await storage.get_file_metadata(url)
-
-            assert result is None
-
-    @pytest.mark.asyncio
-    async def test_get_file_metadata_no_token(self):
-        """Test get metadata fails without token"""
-        storage = StorageService()
-        storage.token = ""
-
+    async def test_no_token_raises(self, storage_no_token):
         with pytest.raises(ValueError, match="Vercel Blob token not configured"):
-            await storage.get_file_metadata("https://example.com/file.txt")
+            await storage_no_token.get_file_metadata("https://example.com/file.txt")
 
     @pytest.mark.asyncio
-    async def test_generate_download_url(self, storage):
-        """Test download URL generation"""
-        url = "https://blob.vercel-storage.com/test-file.txt"
+    async def test_blob_error_returns_none(self, storage):
+        mock_client = AsyncMock()
+        mock_client.__aenter__ = AsyncMock(return_value=mock_client)
+        mock_client.__aexit__ = AsyncMock(return_value=False)
+        mock_client.head = AsyncMock(side_effect=BlobError("blob err"))
 
-        download_url = await storage.generate_download_url(url)
+        with patch("httpx.AsyncClient", return_value=mock_client):
+            result = await storage.get_file_metadata("https://blob.example.com/file.txt")
 
-        assert download_url == url
+        assert result is None
 
     @pytest.mark.asyncio
-    async def test_cleanup_old_files_success(self, storage):
-        """Test cleanup of multiple files"""
-        urls = [
-            "https://blob.vercel-storage.com/file1.txt",
-            "https://blob.vercel-storage.com/file2.txt",
-            "https://blob.vercel-storage.com/file3.txt",
-        ]
+    async def test_exception_returns_none(self, storage):
+        mock_client = AsyncMock()
+        mock_client.__aenter__ = AsyncMock(return_value=mock_client)
+        mock_client.__aexit__ = AsyncMock(return_value=False)
+        mock_client.head = AsyncMock(side_effect=Exception("network error"))
 
-        with patch("app.services.storage.delete", new_callable=AsyncMock):
+        with patch("httpx.AsyncClient", return_value=mock_client):
+            result = await storage.get_file_metadata("https://blob.example.com/file.txt")
+
+        assert result is None
+
+
+class TestGenerateDownloadUrl:
+    @pytest.mark.asyncio
+    async def test_returns_same_url(self, storage):
+        url = "https://blob.example.com/file.txt"
+        result = await storage.generate_download_url(url)
+        assert result == url
+
+
+class TestCleanupOldFiles:
+    @pytest.mark.asyncio
+    async def test_all_succeed(self, storage):
+        urls = ["https://blob.example.com/a.txt", "https://blob.example.com/b.txt"]
+
+        mock_response = _mock_httpx_response(200)
+        mock_client = AsyncMock()
+        mock_client.__aenter__ = AsyncMock(return_value=mock_client)
+        mock_client.__aexit__ = AsyncMock(return_value=False)
+        mock_client.delete = AsyncMock(return_value=mock_response)
+
+        with patch("httpx.AsyncClient", return_value=mock_client):
             result = await storage.cleanup_old_files(urls)
 
-            assert len(result["deleted"]) == 3
-            assert len(result["failed"]) == 0
-            assert result["deleted"] == urls
+        assert len(result["deleted"]) == 2
+        assert len(result["failed"]) == 0
 
     @pytest.mark.asyncio
-    async def test_cleanup_old_files_partial_failure(self, storage):
-        """Test cleanup with some failures"""
-        urls = [
-            "https://blob.vercel-storage.com/file1.txt",
-            "https://blob.vercel-storage.com/file2.txt",
-            "https://blob.vercel-storage.com/file3.txt",
-        ]
+    async def test_partial_failure(self, storage):
+        urls = ["https://blob.example.com/a.txt", "https://blob.example.com/b.txt"]
 
-        with patch("app.services.storage.delete", new_callable=AsyncMock) as mock_delete:
-            # Make second file fail
-            mock_delete.side_effect = [
-                None,
-                BlobRequestError("Delete failed"),
-                None,
-            ]
+        mock_ok = _mock_httpx_response(200)
+        mock_fail = _mock_httpx_response(500, text="Server Error")
 
+        mock_client = AsyncMock()
+        mock_client.__aenter__ = AsyncMock(return_value=mock_client)
+        mock_client.__aexit__ = AsyncMock(return_value=False)
+        mock_client.delete = AsyncMock(side_effect=[mock_ok, mock_fail])
+
+        with patch("httpx.AsyncClient", return_value=mock_client):
             result = await storage.cleanup_old_files(urls)
 
-            assert len(result["deleted"]) == 2
-            assert len(result["failed"]) == 1
-            assert urls[1] in result["failed"]
+        assert len(result["deleted"]) == 1
+        assert len(result["failed"]) == 1
 
+    @pytest.mark.asyncio
+    async def test_empty_list(self, storage):
+        result = await storage.cleanup_old_files([])
+        assert result["deleted"] == []
+        assert result["failed"] == []
+
+
+class TestUploadFileFromBytesError:
+    @pytest.mark.asyncio
+    async def test_http_error(self, storage):
+        mock_response = _mock_httpx_response(500, text="Error")
+
+        mock_client = AsyncMock()
+        mock_client.__aenter__ = AsyncMock(return_value=mock_client)
+        mock_client.__aexit__ = AsyncMock(return_value=False)
+        mock_client.put = AsyncMock(return_value=mock_response)
+
+        with patch("httpx.AsyncClient", return_value=mock_client):
+            with pytest.raises(BlobError, match="Upload failed"):
+                await storage.upload_file_from_bytes(b"data", "f.bin")
+
+    @pytest.mark.asyncio
+    async def test_unexpected_error(self, storage):
+        mock_client = AsyncMock()
+        mock_client.__aenter__ = AsyncMock(return_value=mock_client)
+        mock_client.__aexit__ = AsyncMock(return_value=False)
+        mock_client.put = AsyncMock(side_effect=RuntimeError("network"))
+
+        with patch("httpx.AsyncClient", return_value=mock_client):
+            with pytest.raises(RuntimeError):
+                await storage.upload_file_from_bytes(b"data", "f.bin")
+
+
+class TestUploadFileUnexpectedError:
+    @pytest.mark.asyncio
+    async def test_unexpected_error(self, storage):
+        from io import BytesIO
+
+        mock_client = AsyncMock()
+        mock_client.__aenter__ = AsyncMock(return_value=mock_client)
+        mock_client.__aexit__ = AsyncMock(return_value=False)
+        mock_client.put = AsyncMock(side_effect=RuntimeError("timeout"))
+
+        with patch("httpx.AsyncClient", return_value=mock_client):
+            with pytest.raises(RuntimeError):
+                await storage.upload_file(BytesIO(b"data"), "f.txt")
+
+
+class TestDeleteFileUnexpectedError:
+    @pytest.mark.asyncio
+    async def test_unexpected_error(self, storage):
+        mock_client = AsyncMock()
+        mock_client.__aenter__ = AsyncMock(return_value=mock_client)
+        mock_client.__aexit__ = AsyncMock(return_value=False)
+        mock_client.delete = AsyncMock(side_effect=RuntimeError("network"))
+
+        with patch("httpx.AsyncClient", return_value=mock_client):
+            with pytest.raises(RuntimeError):
+                await storage.delete_file("https://blob.example.com/f.txt")
+
+
+class TestFileSizeHelpers:
     def test_get_file_size_mb(self, storage):
-        """Test file size conversion to MB"""
-        size_bytes = 1024 * 1024  # 1 MB
-        size_mb = storage.get_file_size_mb(size_bytes)
-        assert size_mb == 1.0
-
-        size_bytes = 5 * 1024 * 1024  # 5 MB
-        size_mb = storage.get_file_size_mb(size_bytes)
-        assert size_mb == 5.0
+        assert storage.get_file_size_mb(1024 * 1024) == 1.0
+        assert storage.get_file_size_mb(5 * 1024 * 1024) == 5.0
+        assert storage.get_file_size_mb(0) == 0.0
 
     def test_validate_file_size_within_limit(self, storage):
-        """Test file size validation within limit"""
         with patch("app.services.storage.settings") as mock_settings:
             mock_settings.max_file_size_mb = 100
-
-            # 50 MB - should pass
-            size_bytes = 50 * 1024 * 1024
-            assert storage.validate_file_size(size_bytes) is True
-
-    def test_validate_file_size_exceeds_limit(self, storage):
-        """Test file size validation exceeding limit"""
-        with patch("app.services.storage.settings") as mock_settings:
-            mock_settings.max_file_size_mb = 100
-
-            # 150 MB - should fail
-            size_bytes = 150 * 1024 * 1024
-            assert storage.validate_file_size(size_bytes) is False
+            assert storage.validate_file_size(50 * 1024 * 1024) is True
 
     def test_validate_file_size_at_limit(self, storage):
-        """Test file size validation at exact limit"""
         with patch("app.services.storage.settings") as mock_settings:
             mock_settings.max_file_size_mb = 100
+            assert storage.validate_file_size(100 * 1024 * 1024) is True
 
-            # Exactly 100 MB - should pass
-            size_bytes = 100 * 1024 * 1024
-            assert storage.validate_file_size(size_bytes) is True
-
-    def test_singleton_instance(self):
-        """Test that storage_service is a singleton instance"""
-        assert isinstance(storage_service, StorageService)
+    def test_validate_file_size_exceeds_limit(self, storage):
+        with patch("app.services.storage.settings") as mock_settings:
+            mock_settings.max_file_size_mb = 100
+            assert storage.validate_file_size(150 * 1024 * 1024) is False
