@@ -1,0 +1,40 @@
+"""Session schemas for API request/response validation"""
+
+from datetime import datetime
+from typing import Optional, List
+
+from pydantic import BaseModel, Field
+
+
+class SessionBase(BaseModel):
+    """Base session schema with common fields"""
+
+    name: str = Field(..., min_length=1, max_length=255, description="Session name")
+    description: Optional[str] = Field(None, description="Session description")
+
+
+class SessionCreate(SessionBase):
+    """Schema for creating a new session"""
+
+    pass
+
+
+class SessionResponse(SessionBase):
+    """Schema for session response"""
+
+    id: int = Field(..., description="Session ID")
+    project_id: int = Field(..., description="Parent project ID")
+    created_at: datetime = Field(..., description="Creation timestamp")
+    updated_at: datetime = Field(..., description="Last update timestamp")
+
+    model_config = {"from_attributes": True}
+
+
+class SessionDetailResponse(SessionResponse):
+    """Schema for detailed session response with related data"""
+
+    message_count: int = Field(0, description="Number of messages in session")
+    file_count: int = Field(0, description="Number of uploaded files")
+    artifact_count: int = Field(0, description="Number of artifacts generated")
+
+    model_config = {"from_attributes": True}
