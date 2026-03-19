@@ -8,7 +8,7 @@ from fastapi import APIRouter, WebSocket, WebSocketDisconnect, Depends
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.db.database import get_db
-from app.services.orchestrator import orchestrator_service
+from app.services.orchestrator import get_orchestrator
 
 logger = logging.getLogger(__name__)
 
@@ -119,16 +119,66 @@ async def websocket_endpoint(
                 from app.db.database import AsyncSessionLocal
                 async with AsyncSessionLocal() as db:
                     try:
-                        # Process the message and stream events
-                        async for event in orchestrator_service.process_user_message(
+                        # Get orchestrator instance
+                        orchestrator = get_orchestrator()
+                        
+                        # Send processing started message
+                        await manager.send_message(session_id, {
+                            "type": "assistant_message_start"
+                        })
+                        
+                        # Process the message
+                        result = await orchestrator.process_user_message(
                             db=db,
                             session_id=session_id,
                             user_message=content
-                        ):
-                            await manager.send_message(session_id, event)
+                        )
+                        
+                        # Commit the transaction
+                        await db.commit()
+                        
+                        # Send code generated event if code was generated
+                        if result.get("code"):
+                            await manager.send_message(session_id, {
+                                "type": "code_generated",
+                                "code": result["code"],
+                                "execution_id": result.get("code_execution_id")
+                            })
+                        
+                        # Send execution status
+                        if result.get("execution_result"):
+                            exec_result = result["execution_result"]
+                            await manager.send_message(session_id, {
+                                "type": "execution_status",
+                                "status": "success" if exec_result["success"] else "failed",
+                                "execution_id": result.get("code_execution_id"),
+                                "stdout": exec_result.get("stdout"),
+                                "stderr": exec_result.get("stderr"),
+                                "error": exec_result.get("error")
+                            })
+                        
+                        # Send artifacts
+                        for artifact in result.get("artifacts", []):
+                            await manager.send_message(session_id, {
+                                "type": "artifact_created",
+                                "artifact": artifact
+                            })
+                        
+                        # Send complete message
+                        await manager.send_message(session_id, {
+                            "type": "assistant_message_complete",
+                            "content": result.get("assistant_response"),
+                            "message_id": result.get("assistant_message_id")
+                        })
+                        
+                        # Send done
+                        await manager.send_message(session_id, {
+                            "type": "done"
+                        })
                     
                     except Exception as e:
                         logger.error(f"Error processing user message: {str(e)}")
+                        await db.rollback()
                         await manager.send_message(session_id, {
                             "type": "error",
                             "message": f"Error processing message: {str(e)}"
