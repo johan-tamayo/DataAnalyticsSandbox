@@ -1,44 +1,55 @@
 "use client";
 
 import { Badge } from "@/components/ui/badge";
-import { CheckCircle, XCircle, Loader2, Clock } from "lucide-react";
-import type { CodeExecution } from "@/lib/store/chat-store";
+import { Button } from "@/components/ui/button";
+import { CheckCircle, XCircle, Loader2, Clock, RotateCcw } from "lucide-react";
+import type { CodeExecution } from "@/types/artifacts";
+
+interface StatusConfig {
+  icon: typeof CheckCircle;
+  label: string;
+  variant: "default" | "secondary" | "destructive";
+  color: string;
+  bgColor?: string;
+  animate?: boolean;
+}
+
+const STATUS_CONFIG: Record<CodeExecution["status"], StatusConfig> = {
+  pending: {
+    icon: Clock,
+    label: "Pending",
+    variant: "secondary",
+    color: "text-muted-foreground",
+  },
+  running: {
+    icon: Loader2,
+    label: "Running",
+    variant: "default",
+    color: "text-blue-500",
+    animate: true,
+  },
+  success: {
+    icon: CheckCircle,
+    label: "Success",
+    variant: "default",
+    color: "text-green-500",
+    bgColor: "bg-green-600",
+  },
+  failed: {
+    icon: XCircle,
+    label: "Failed",
+    variant: "destructive",
+    color: "text-destructive",
+  },
+};
 
 interface ExecutionStatusProps {
   execution: CodeExecution;
+  onRetry?: () => void;
 }
 
-export function ExecutionStatus({ execution }: ExecutionStatusProps) {
-  const statusConfig = {
-    pending: {
-      icon: Clock,
-      label: "Pending",
-      variant: "secondary" as const,
-      color: "text-gray-500",
-    },
-    running: {
-      icon: Loader2,
-      label: "Running",
-      variant: "default" as const,
-      color: "text-blue-500",
-      animate: true,
-    },
-    success: {
-      icon: CheckCircle,
-      label: "Success",
-      variant: "default" as const,
-      color: "text-green-500",
-      bgColor: "bg-green-600",
-    },
-    failed: {
-      icon: XCircle,
-      label: "Failed",
-      variant: "destructive" as const,
-      color: "text-red-500",
-    },
-  };
-
-  const config = statusConfig[execution.status];
+export function ExecutionStatus({ execution, onRetry }: ExecutionStatusProps) {
+  const config = STATUS_CONFIG[execution.status];
   const Icon = config.icon;
 
   return (
@@ -48,15 +59,25 @@ export function ExecutionStatus({ execution }: ExecutionStatusProps) {
           <Icon className={`h-3 w-3 ${config.animate ? "animate-spin" : ""}`} />
           {config.label}
         </Badge>
-        {execution.execution_time_ms && (
-          <span className="text-xs text-muted-foreground">{execution.execution_time_ms}ms</span>
-        )}
+        <div className="flex items-center gap-2">
+          {execution.execution_time_ms && (
+            <span className="text-xs text-muted-foreground">{execution.execution_time_ms}ms</span>
+          )}
+          {execution.status === "failed" && onRetry && (
+            <Button variant="outline" size="sm" onClick={onRetry} className="gap-1 h-7 text-xs">
+              <RotateCcw className="h-3 w-3" />
+              Retry
+            </Button>
+          )}
+        </div>
       </div>
 
       {execution.stdout && (
         <div className="mt-2">
           <div className="text-xs font-semibold text-muted-foreground mb-1">Output:</div>
-          <pre className="text-xs bg-muted p-2 rounded overflow-x-auto">{execution.stdout}</pre>
+          <pre className="text-xs bg-muted p-2 rounded overflow-x-auto max-h-60 overflow-y-auto">
+            {execution.stdout}
+          </pre>
         </div>
       )}
 

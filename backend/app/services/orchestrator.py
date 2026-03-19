@@ -18,6 +18,8 @@ from app.services.llm import LLMService, get_llm_service
 from app.services.sandbox import SandboxService, sandbox_service as default_sandbox_service
 from app.services.storage import StorageService, storage_service as default_storage_service
 from app.utils.code_validator import validate_code
+from app.utils.mime import map_artifact_type, get_extension_from_mime
+from app.config import settings
 
 logger = logging.getLogger(__name__)
 
@@ -60,6 +62,7 @@ class Orchestrator:
         db: AsyncSession,
         session_id: UUID,
         user_message: str,
+        file_ids: Optional[List[str]] = None,
         stream: bool = False,
     ) -> Dict[str, Any]:
         """
@@ -101,10 +104,10 @@ class Orchestrator:
         try:
             # Step 1: Load session context
             logger.info(f"Processing user message for session {session_id}")
-            session_context = await self._load_session_context(db, session_id)
+            session_context = await self._load_session_context(db, session_id, file_ids=file_ids)
 
             # Step 2: Save user message
-            user_msg = await self._save_user_message(db, session_id, user_message)
+            user_msg = await self._save_message(db, session_id, MessageRole.USER, user_message)
             logger.info(f"User message saved: {user_msg.id}")
 
             # Step 3: Generate code using LLM
@@ -119,17 +122,18 @@ class Orchestrator:
             )
 
             # Step 4: Extract code from response
-            code = await self.llm_service.extract_code_from_response(assistant_response)
+            code = self.llm_service.extract_code_from_response(assistant_response)
             if not code:
                 # If no code was generated, just save the response as assistant message
-                assistant_msg = await self._save_assistant_message(
-                    db, session_id, assistant_response
+                assistant_msg = await self._save_message(
+                    db, session_id, MessageRole.ASSISTANT, assistant_response
                 )
                 logger.info(f"No code generated, assistant message saved: {assistant_msg.id}")
 
                 return {
                     "user_message_id": str(user_msg.id),
                     "assistant_message_id": str(assistant_msg.id),
+                    "message_id": str(assistant_msg.id),
                     "code_execution_id": None,
                     "code": None,
                     "execution_result": None,
@@ -139,17 +143,22 @@ class Orchestrator:
 
             logger.info(f"Code extracted from LLM response ({len(code)} chars)")
 
+            # Strip code blocks from explanation so code isn't shown twice
+            explanation = self.llm_service.strip_code_blocks(assistant_response)
+
             # Step 4.5: Validate code for safety
             validation_result = validate_code(code, strict=False)
             if not validation_result["valid"]:
                 logger.warning(f"Code validation failed: {validation_result['errors']}")
-                # Save assistant message with validation error
-                error_response = f"{assistant_response}\n\n**Note:** The generated code has validation errors and cannot be executed: {', '.join(validation_result['errors'])}"
-                assistant_msg = await self._save_assistant_message(db, session_id, error_response)
+                error_response = f"{explanation}\n\n**Note:** The generated code has validation errors and cannot be executed: {', '.join(validation_result['errors'])}"
+                assistant_msg = await self._save_message(
+                    db, session_id, MessageRole.ASSISTANT, error_response
+                )
 
                 return {
                     "user_message_id": str(user_msg.id),
                     "assistant_message_id": str(assistant_msg.id),
+                    "message_id": str(assistant_msg.id),
                     "code_execution_id": None,
                     "code": code,
                     "execution_result": {
@@ -166,8 +175,10 @@ class Orchestrator:
                 logger.warning(f"Code has safety warnings: {validation_result['warnings']}")
                 # Log warnings but continue execution (sandbox is isolated)
 
-            # Step 5: Save assistant message
-            assistant_msg = await self._save_assistant_message(db, session_id, assistant_response)
+            # Step 5: Save assistant message (explanation only, code shown separately)
+            assistant_msg = await self._save_message(
+                db, session_id, MessageRole.ASSISTANT, explanation
+            )
             logger.info(f"Assistant message saved: {assistant_msg.id}")
 
             # Step 6: Create code execution record (PENDING status)
@@ -205,6 +216,7 @@ class Orchestrator:
             return {
                 "user_message_id": str(user_msg.id),
                 "assistant_message_id": str(assistant_msg.id),
+                "message_id": str(assistant_msg.id),
                 "code_execution_id": str(code_exec.id),
                 "code": code,
                 "execution_result": {
@@ -212,18 +224,19 @@ class Orchestrator:
                     "stdout": execution_result["stdout"],
                     "stderr": execution_result["stderr"],
                     "error": execution_result["error"],
+                    "execution_time_ms": execution_result.get("execution_time"),
                 },
                 "artifacts": [
                     {
                         "id": str(artifact.id),
                         "type": artifact.artifact_type.value,
-                        "filename": artifact.filename,
-                        "blob_url": artifact.blob_url,
+                        "title": artifact.filename,
+                        "content_url": artifact.blob_url,
                         "mime_type": artifact.mime_type,
                     }
                     for artifact in artifacts
                 ],
-                "assistant_response": assistant_response,
+                "assistant_response": explanation,
             }
 
         except SessionNotFoundError:
@@ -237,6 +250,7 @@ class Orchestrator:
         self,
         db: AsyncSession,
         session_id: UUID,
+        file_ids: Optional[List[str]] = None,
     ) -> Dict[str, Any]:
         """
         Load session context including files and conversation history.
@@ -244,6 +258,7 @@ class Orchestrator:
         Args:
             db: Database session
             session_id: ID of the session
+            file_ids: Optional list of file IDs to limit context to
 
         Returns:
             Dictionary containing:
@@ -255,13 +270,13 @@ class Orchestrator:
         Raises:
             SessionNotFoundError: If session is not found
         """
-        # Load session with relationships
+        # Load session with relationships (include code_execution for history reconstruction)
         stmt = (
             select(Session)
             .where(Session.id == session_id)
             .options(
                 selectinload(Session.uploaded_files),
-                selectinload(Session.messages),
+                selectinload(Session.messages).selectinload(Message.code_execution),
             )
         )
         result = await db.execute(stmt)
@@ -270,27 +285,39 @@ class Orchestrator:
         if not session:
             raise SessionNotFoundError(f"Session {session_id} not found")
 
-        # Build file context for LLM
+        # Filter files if file_ids provided, otherwise use all
+        target_files = session.uploaded_files
+        if file_ids:
+            id_set = set(file_ids)
+            target_files = [f for f in session.uploaded_files if str(f.id) in id_set]
+
+        # Build file context for LLM -- only expose original_filename
+        # so the LLM generates code with the correct sandbox path
         file_context = []
-        for file in session.uploaded_files:
+        for file in target_files:
             file_context.append(
                 {
-                    "filename": file.filename,
-                    "original_filename": file.original_filename,
-                    "blob_url": file.blob_url,
+                    "filename": file.original_filename,
+                    "file_path": f"/home/user/{file.original_filename}",
                     "mime_type": file.mime_type,
                     "file_metadata": file.file_metadata or {},
                 }
             )
 
-        # Build conversation history (last 10 messages)
+        # Build conversation history (last 10 messages).
+        # For assistant messages that had code generated, reconstruct the
+        # full response (explanation + code block) so the LLM sees the
+        # correct output pattern and continues to produce code.
         conversation_history = []
         messages = sorted(session.messages, key=lambda m: m.created_at)
-        for msg in messages[-10:]:  # Limit to last 10 messages
+        for msg in messages[-settings.max_conversation_history :]:
+            content = msg.content
+            if msg.role == MessageRole.ASSISTANT and msg.code_execution and msg.code_execution.code:
+                content = f"{msg.content}\n\n```python\n{msg.code_execution.code}\n```"
             conversation_history.append(
                 {
                     "role": msg.role.value,
-                    "content": msg.content,
+                    "content": content,
                 }
             )
 
@@ -301,61 +328,26 @@ class Orchestrator:
 
         return {
             "session": session,
-            "uploaded_files": session.uploaded_files,
+            "uploaded_files": target_files,
             "file_context": file_context,
             "conversation_history": conversation_history,
         }
 
-    async def _save_user_message(
+    async def _save_message(
         self,
         db: AsyncSession,
         session_id: UUID,
+        role: MessageRole,
         content: str,
     ) -> Message:
-        """
-        Save a user message to the database.
-
-        Args:
-            db: Database session
-            session_id: ID of the session
-            content: Message content
-
-        Returns:
-            Created Message object
-        """
+        """Save a message to the database."""
         message = Message(
             session_id=session_id,
-            role=MessageRole.USER,
+            role=role,
             content=content,
         )
         db.add(message)
-        await db.flush()  # Flush to get the ID
-        return message
-
-    async def _save_assistant_message(
-        self,
-        db: AsyncSession,
-        session_id: UUID,
-        content: str,
-    ) -> Message:
-        """
-        Save an assistant message to the database.
-
-        Args:
-            db: Database session
-            session_id: ID of the session
-            content: Message content
-
-        Returns:
-            Created Message object
-        """
-        message = Message(
-            session_id=session_id,
-            role=MessageRole.ASSISTANT,
-            content=content,
-        )
-        db.add(message)
-        await db.flush()  # Flush to get the ID
+        await db.flush()
         return message
 
     async def _create_code_execution(
@@ -418,7 +410,9 @@ class Orchestrator:
                     f"Downloading {len(uploaded_files)} files from Blob storage for sandbox"
                 )
 
-                async with httpx.AsyncClient(verify=False) as client:
+                async with httpx.AsyncClient(
+                    verify=not settings.disable_ssl_verification
+                ) as client:
                     for file in uploaded_files:
                         try:
                             # Download file from Blob storage
@@ -494,13 +488,20 @@ class Orchestrator:
                 # Decode artifact data
                 artifact_bytes = self.sandbox_service.decode_artifact_data(artifact_data)
 
-                # Determine artifact type
-                artifact_type = self._map_artifact_type(artifact_type_str, artifact_format)
+                artifact_type = map_artifact_type(artifact_type_str, artifact_format)
 
-                # Generate filename
-                timestamp = datetime.utcnow().strftime("%Y%m%d_%H%M%S")
-                extension = artifact_format or self._get_extension_from_type(artifact_type_str)
-                filename = f"artifact_{timestamp}_{idx}.{extension}"
+                # Use original filename from file-based artifacts, or generate one
+                original_filename = artifact_data.get("filename")
+                if original_filename:
+                    filename = original_filename
+                else:
+                    timestamp = datetime.utcnow().strftime("%Y%m%d_%H%M%S")
+                    extension = get_extension_from_mime(artifact_type_str)
+                    if not extension and artifact_format:
+                        extension = artifact_format.split("_")[-1]  # "table_html" → "html"
+                    extension = extension or "bin"
+                    label = "table" if artifact_type == ArtifactType.TABLE_HTML else "artifact"
+                    filename = f"{label}_{timestamp}_{idx}.{extension}"
 
                 # Upload to Vercel Blob
                 blob_result = await self.storage_service.upload_file_from_bytes(
@@ -560,64 +561,6 @@ class Orchestrator:
         code_exec.execution_time_ms = execution_result.get("execution_time")
 
         await db.flush()
-
-    def _map_artifact_type(self, mime_type: str, format_hint: str) -> ArtifactType:
-        """
-        Map MIME type and format to ArtifactType enum.
-
-        Args:
-            mime_type: MIME type of the artifact
-            format_hint: Format hint (e.g., 'png', 'svg')
-
-        Returns:
-            ArtifactType enum value
-        """
-        # Map by MIME type
-        mime_type_map = {
-            "image/png": ArtifactType.PLOT_PNG,
-            "image/svg+xml": ArtifactType.PLOT_SVG,
-            "text/html": ArtifactType.PLOT_HTML,
-            "application/json": ArtifactType.JSON,
-            "text/plain": ArtifactType.TEXT,
-            "text/csv": ArtifactType.TABLE_CSV,
-        }
-
-        if mime_type in mime_type_map:
-            return mime_type_map[mime_type]
-
-        # Map by format hint
-        format_map = {
-            "png": ArtifactType.PLOT_PNG,
-            "svg": ArtifactType.PLOT_SVG,
-            "html": ArtifactType.PLOT_HTML,
-            "json": ArtifactType.JSON,
-            "csv": ArtifactType.TABLE_CSV,
-        }
-
-        if format_hint in format_map:
-            return format_map[format_hint]
-
-        return ArtifactType.OTHER
-
-    def _get_extension_from_type(self, mime_type: str) -> str:
-        """
-        Get file extension from MIME type.
-
-        Args:
-            mime_type: MIME type
-
-        Returns:
-            File extension (without dot)
-        """
-        type_to_ext = {
-            "image/png": "png",
-            "image/svg+xml": "svg",
-            "text/html": "html",
-            "application/json": "json",
-            "text/plain": "txt",
-            "text/csv": "csv",
-        }
-        return type_to_ext.get(mime_type, "bin")
 
     async def retry_failed_execution(
         self,
@@ -682,7 +625,9 @@ class Orchestrator:
             assistant_response = (
                 f"I've fixed the error. Here's the corrected code:\n\n```python\n{fixed_code}\n```"
             )
-            assistant_msg = await self._save_assistant_message(db, session_id, assistant_response)
+            assistant_msg = await self._save_message(
+                db, session_id, MessageRole.ASSISTANT, assistant_response
+            )
 
             # Create new code execution
             new_code_exec = await self._create_code_execution(db, assistant_msg.id, fixed_code)
@@ -711,19 +656,22 @@ class Orchestrator:
             return {
                 "original_execution_id": str(code_execution_id),
                 "new_execution_id": str(new_code_exec.id),
+                "message_id": str(assistant_msg.id),
                 "fixed_code": fixed_code,
                 "execution_result": {
                     "success": execution_result["success"],
                     "stdout": execution_result["stdout"],
                     "stderr": execution_result["stderr"],
                     "error": execution_result["error"],
+                    "execution_time_ms": execution_result.get("execution_time"),
                 },
                 "artifacts": [
                     {
                         "id": str(artifact.id),
                         "type": artifact.artifact_type.value,
-                        "filename": artifact.filename,
-                        "blob_url": artifact.blob_url,
+                        "title": artifact.filename,
+                        "content_url": artifact.blob_url,
+                        "mime_type": artifact.mime_type,
                     }
                     for artifact in artifacts
                 ],

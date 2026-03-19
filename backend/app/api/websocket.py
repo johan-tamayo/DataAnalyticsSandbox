@@ -7,6 +7,7 @@ from uuid import UUID
 from fastapi import APIRouter, WebSocket, WebSocketDisconnect
 
 from app.services.orchestrator import get_orchestrator
+from app.services.llm import get_llm_service
 
 logger = logging.getLogger(__name__)
 
@@ -17,23 +18,19 @@ class ConnectionManager:
     """Manage WebSocket connections"""
 
     def __init__(self):
-        """Initialize connection manager"""
         self.active_connections: Dict[UUID, WebSocket] = {}
 
     async def connect(self, websocket: WebSocket, session_id: UUID):
-        """Accept and store WebSocket connection"""
         await websocket.accept()
         self.active_connections[session_id] = websocket
         logger.info(f"WebSocket connected for session {session_id}")
 
     def disconnect(self, session_id: UUID):
-        """Remove WebSocket connection"""
         if session_id in self.active_connections:
             del self.active_connections[session_id]
             logger.info(f"WebSocket disconnected for session {session_id}")
 
     async def send_message(self, session_id: UUID, message: Dict[str, Any]):
-        """Send JSON message to a specific connection"""
         if session_id in self.active_connections:
             websocket = self.active_connections[session_id]
             try:
@@ -46,6 +43,172 @@ class ConnectionManager:
 manager = ConnectionManager()
 
 
+async def _send_result_events(
+    session_id: UUID,
+    result: Dict[str, Any],
+    execution_id_key: str = "code_execution_id",
+) -> None:
+    """Send the standard sequence of result events to the client.
+
+    Extracts and sends: assistant_message_complete, code_generated,
+    execution_status, artifact_created, and done.
+    """
+    message_id = result.get("message_id")
+    execution_id = result.get(execution_id_key)
+
+    await manager.send_message(
+        session_id,
+        {
+            "type": "assistant_message_complete",
+            "content": result.get("assistant_response") or result.get("fixed_code_message", ""),
+            "message_id": message_id,
+        },
+    )
+
+    code = result.get("code") or result.get("fixed_code")
+    if code:
+        await manager.send_message(
+            session_id,
+            {
+                "type": "code_generated",
+                "code": code,
+                "execution_id": execution_id,
+                "message_id": message_id,
+            },
+        )
+
+    if result.get("execution_result"):
+        exec_result = result["execution_result"]
+        await manager.send_message(
+            session_id,
+            {
+                "type": "execution_status",
+                "status": "success" if exec_result["success"] else "failed",
+                "execution_id": execution_id,
+                "message_id": message_id,
+                "stdout": exec_result.get("stdout"),
+                "stderr": exec_result.get("stderr"),
+                "error": exec_result.get("error"),
+                "execution_time_ms": exec_result.get("execution_time_ms"),
+            },
+        )
+
+    for artifact in result.get("artifacts", []):
+        await manager.send_message(
+            session_id,
+            {
+                "type": "artifact_created",
+                "artifact": artifact,
+                "message_id": message_id,
+                "execution_id": execution_id,
+            },
+        )
+
+    await manager.send_message(session_id, {"type": "done"})
+
+
+async def _get_db_session():
+    """Lazily import and return an async DB session context manager."""
+    from app.db.database import AsyncSessionLocal
+
+    return AsyncSessionLocal()
+
+
+async def _handle_user_message(session_id: UUID, message: Dict[str, Any]):
+    """Handle a user_message from the client."""
+    content = message.get("content", "").strip()
+
+    if not content:
+        await manager.send_message(
+            session_id, {"type": "error", "message": "Message content cannot be empty"}
+        )
+        return
+
+    file_ids = message.get("file_ids") or []
+
+    async with await _get_db_session() as db:
+        try:
+            orchestrator = get_orchestrator()
+            llm_service = get_llm_service()
+
+            session_context = await orchestrator._load_session_context(
+                db, session_id, file_ids=file_ids if file_ids else None
+            )
+            file_context = session_context["file_context"]
+
+            validation = await llm_service.validate_user_prompt(content, file_context)
+            if not validation.get("valid", True):
+                await manager.send_message(
+                    session_id,
+                    {
+                        "type": "prompt_rejected",
+                        "reason": validation.get(
+                            "reason", "This request is not related to data analysis."
+                        ),
+                    },
+                )
+                return
+
+            await manager.send_message(session_id, {"type": "assistant_message_start"})
+
+            result = await orchestrator.process_user_message(
+                db=db,
+                session_id=session_id,
+                user_message=content,
+                file_ids=file_ids if file_ids else None,
+            )
+
+            await db.commit()
+            await _send_result_events(session_id, result, "code_execution_id")
+
+        except Exception as e:
+            logger.error(f"Error processing user message: {str(e)}", exc_info=True)
+            await db.rollback()
+            await manager.send_message(
+                session_id,
+                {"type": "error", "message": f"Error processing message: {str(e)}"},
+            )
+
+
+async def _handle_retry_execution(session_id: UUID, message: Dict[str, Any]):
+    """Handle retry_execution request from the client."""
+    execution_id = message.get("execution_id")
+    if not execution_id:
+        await manager.send_message(
+            session_id, {"type": "error", "message": "execution_id is required for retry"}
+        )
+        return
+
+    async with await _get_db_session() as db:
+        try:
+            orchestrator = get_orchestrator()
+
+            await manager.send_message(session_id, {"type": "assistant_message_start"})
+
+            result = await orchestrator.retry_failed_execution(
+                db=db,
+                code_execution_id=UUID(execution_id),
+            )
+
+            await db.commit()
+
+            # Normalize retry result to match the _send_result_events contract
+            result["assistant_response"] = (
+                f"I've fixed the error. Here's the corrected code:"
+                f"\n\n```python\n{result['fixed_code']}\n```"
+            )
+            result["code"] = result["fixed_code"]
+            await _send_result_events(session_id, result, "new_execution_id")
+
+        except Exception as e:
+            logger.error(f"Error retrying execution: {str(e)}", exc_info=True)
+            await db.rollback()
+            await manager.send_message(
+                session_id,
+                {"type": "error", "message": f"Error retrying execution: {str(e)}"},
+            )
+
+
 @router.websocket("/ws/{session_id}")
 async def websocket_endpoint(
     websocket: WebSocket,
@@ -55,33 +218,29 @@ async def websocket_endpoint(
     WebSocket endpoint for real-time chat.
 
     Client -> Server messages:
-        {"type": "user_message", "content": "Plot a histogram of column X"}
+        {"type": "user_message", "content": "...", "file_ids": [...]}
+        {"type": "retry_execution", "execution_id": "..."}
         {"type": "stop_generation", "execution_id": "..."}
         {"type": "ping"}
 
     Server -> Client messages:
-        {"type": "connected", "session_id": 123}
+        {"type": "connected", "session_id": "..."}
         {"type": "assistant_message_start"}
-        {"type": "assistant_message_delta", "delta": "I'll create..."}
-        {"type": "assistant_message_complete", "content": "full response"}
-        {"type": "code_generated", "code": "import pandas..."}
-        {"type": "execution_status", "status": "running", "execution_id": "..."}
-        {"type": "artifact_created", "artifact": {...}}
-        {"type": "execution_complete", "execution_id": "...", "status": "success", "artifacts": [...]}
+        {"type": "assistant_message_complete", "content": "...", "message_id": "..."}
+        {"type": "code_generated", "code": "...", "execution_id": "...", "message_id": "..."}
+        {"type": "execution_status", "status": "...", "execution_id": "...", ...}
+        {"type": "artifact_created", "artifact": {...}, "message_id": "...", "execution_id": "..."}
+        {"type": "prompt_rejected", "reason": "..."}
         {"type": "error", "message": "..."}
         {"type": "done"}
         {"type": "pong"}
     """
-    # Get database session for this WebSocket connection
-    # Note: We create a new db session for each message to avoid connection issues
     await manager.connect(websocket, session_id)
 
     try:
-        # Send connection confirmation
         await manager.send_message(session_id, {"type": "connected", "session_id": str(session_id)})
 
         while True:
-            # Receive message from client
             try:
                 data = await websocket.receive_text()
                 message = json.loads(data)
@@ -93,100 +252,20 @@ async def websocket_endpoint(
 
             message_type = message.get("type")
 
-            # Handle ping
             if message_type == "ping":
                 await manager.send_message(session_id, {"type": "pong"})
-                continue
 
-            # Handle user message
-            if message_type == "user_message":
-                content = message.get("content", "").strip()
+            elif message_type == "user_message":
+                await _handle_user_message(session_id, message)
 
-                if not content:
-                    await manager.send_message(
-                        session_id, {"type": "error", "message": "Message content cannot be empty"}
-                    )
-                    continue
+            elif message_type == "retry_execution":
+                await _handle_retry_execution(session_id, message)
 
-                # Create a new database session for this request
-                from app.db.database import AsyncSessionLocal
-
-                async with AsyncSessionLocal() as db:
-                    try:
-                        # Get orchestrator instance
-                        orchestrator = get_orchestrator()
-
-                        # Send processing started message
-                        await manager.send_message(session_id, {"type": "assistant_message_start"})
-
-                        # Process the message
-                        result = await orchestrator.process_user_message(
-                            db=db, session_id=session_id, user_message=content
-                        )
-
-                        # Commit the transaction
-                        await db.commit()
-
-                        # Send code generated event if code was generated
-                        if result.get("code"):
-                            await manager.send_message(
-                                session_id,
-                                {
-                                    "type": "code_generated",
-                                    "code": result["code"],
-                                    "execution_id": result.get("code_execution_id"),
-                                },
-                            )
-
-                        # Send execution status
-                        if result.get("execution_result"):
-                            exec_result = result["execution_result"]
-                            await manager.send_message(
-                                session_id,
-                                {
-                                    "type": "execution_status",
-                                    "status": "success" if exec_result["success"] else "failed",
-                                    "execution_id": result.get("code_execution_id"),
-                                    "stdout": exec_result.get("stdout"),
-                                    "stderr": exec_result.get("stderr"),
-                                    "error": exec_result.get("error"),
-                                },
-                            )
-
-                        # Send artifacts
-                        for artifact in result.get("artifacts", []):
-                            await manager.send_message(
-                                session_id, {"type": "artifact_created", "artifact": artifact}
-                            )
-
-                        # Send complete message
-                        await manager.send_message(
-                            session_id,
-                            {
-                                "type": "assistant_message_complete",
-                                "content": result.get("assistant_response"),
-                                "message_id": result.get("assistant_message_id"),
-                            },
-                        )
-
-                        # Send done
-                        await manager.send_message(session_id, {"type": "done"})
-
-                    except Exception as e:
-                        logger.error(f"Error processing user message: {str(e)}")
-                        await db.rollback()
-                        await manager.send_message(
-                            session_id,
-                            {"type": "error", "message": f"Error processing message: {str(e)}"},
-                        )
-
-            # Handle stop generation (future feature)
             elif message_type == "stop_generation":
                 execution_id = message.get("execution_id")
                 logger.info(f"Stop generation requested for execution {execution_id}")
-                # TODO: Implement execution cancellation
                 await manager.send_message(
-                    session_id, {"type": "info", "message": "Stop generation not yet implemented"}
+                    session_id, {"type": "error", "message": "Stop generation not yet implemented"}
                 )
 
             else:

@@ -28,17 +28,19 @@ class Message(Base, TimestampMixin):
 
     __tablename__ = "messages"
 
-    id: Mapped[UUID] = mapped_column(PGUUID(as_uuid=True), primary_key=True, default=uuid4, index=True)
-    session_id: Mapped[UUID] = mapped_column(PGUUID(as_uuid=True), ForeignKey("sessions.id"), nullable=False)
-    role: Mapped[MessageRole] = mapped_column(
-        Enum(MessageRole, native_enum=False), nullable=False
+    id: Mapped[UUID] = mapped_column(
+        PGUUID(as_uuid=True), primary_key=True, default=uuid4, index=True
     )
+    session_id: Mapped[UUID] = mapped_column(
+        PGUUID(as_uuid=True), ForeignKey("sessions.id"), nullable=False
+    )
+    role: Mapped[MessageRole] = mapped_column(Enum(MessageRole, native_enum=False), nullable=False)
     content: Mapped[str] = mapped_column(Text, nullable=False)
 
     # Relationships
     session: Mapped["Session"] = relationship("Session", back_populates="messages")
     code_execution: Mapped["CodeExecution | None"] = relationship(
-        "CodeExecution", back_populates="message", uselist=False
+        "CodeExecution", back_populates="message", uselist=False, cascade="all, delete-orphan"
     )
 
     def __repr__(self) -> str:

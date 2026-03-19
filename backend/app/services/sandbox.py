@@ -8,61 +8,53 @@ import os
 from typing import Dict, List, Optional, Any
 import warnings
 
-# CRITICAL: Set environment variables BEFORE any imports that use SSL
-# This disables SSL verification globally for this process
-os.environ["PYTHONHTTPSVERIFY"] = "0"
-os.environ["CURL_CA_BUNDLE"] = ""
-os.environ["REQUESTS_CA_BUNDLE"] = ""
+# SSL patches — only applied when settings.disable_ssl_verification is True.
+# Importing settings here is safe because config.py has no heavy dependencies.
+from app.config import settings as _settings  # noqa: E402
 
-# Disable SSL warnings for development (similar to LLM and Storage services)
-# WARNING: Only use this in development environments
-warnings.filterwarnings("ignore", message="Unverified HTTPS request")
-import urllib3  # noqa: E402
+if _settings.disable_ssl_verification:
+    os.environ["PYTHONHTTPSVERIFY"] = "0"
+    os.environ["CURL_CA_BUNDLE"] = ""
+    os.environ["REQUESTS_CA_BUNDLE"] = ""
 
-urllib3.disable_warnings(urllib3.exceptions.InsecureRequestWarning)
+    warnings.filterwarnings("ignore", message="Unverified HTTPS request")
+    import urllib3  # noqa: E402
 
-# Monkey-patch ssl module BEFORE any imports
-_original_create_default_context = ssl.create_default_context
+    urllib3.disable_warnings(urllib3.exceptions.InsecureRequestWarning)
 
+    _original_create_default_context = ssl.create_default_context
 
-def _create_unverified_context(*args, **kwargs):
-    """Create SSL context with verification disabled"""
-    context = _original_create_default_context(*args, **kwargs)
-    context.check_hostname = False
-    context.verify_mode = ssl.CERT_NONE
-    return context
+    def _create_unverified_context(*args, **kwargs):
+        context = _original_create_default_context(*args, **kwargs)
+        context.check_hostname = False
+        context.verify_mode = ssl.CERT_NONE
+        return context
 
+    ssl.create_default_context = _create_unverified_context
+    ssl._create_default_https_context = _create_unverified_context
 
-ssl.create_default_context = _create_unverified_context
-ssl._create_default_https_context = _create_unverified_context
+    import httpx  # noqa: E402
 
-# Patch httpx BEFORE importing E2B
-import httpx  # noqa: E402
+    _original_httpx_client_init = httpx.Client.__init__
+    _original_httpx_async_client_init = httpx.AsyncClient.__init__
 
-_original_httpx_client_init = httpx.Client.__init__
-_original_httpx_async_client_init = httpx.AsyncClient.__init__
+    def _patched_client_init(self, *args, **kwargs):
+        kwargs["verify"] = False
+        return _original_httpx_client_init(self, *args, **kwargs)
 
+    def _patched_async_client_init(self, *args, **kwargs):
+        kwargs["verify"] = False
+        return _original_httpx_async_client_init(self, *args, **kwargs)
 
-def _patched_client_init(self, *args, **kwargs):
-    """Ensure verify=False for all httpx.Client instances"""
-    kwargs["verify"] = False
-    return _original_httpx_client_init(self, *args, **kwargs)
-
-
-def _patched_async_client_init(self, *args, **kwargs):
-    """Ensure verify=False for all httpx.AsyncClient instances"""
-    kwargs["verify"] = False
-    return _original_httpx_async_client_init(self, *args, **kwargs)
-
-
-httpx.Client.__init__ = _patched_client_init
-httpx.AsyncClient.__init__ = _patched_async_client_init
+    httpx.Client.__init__ = _patched_client_init
+    httpx.AsyncClient.__init__ = _patched_async_client_init
 
 # NOW import E2B with all patches active
 from e2b_code_interpreter import Sandbox  # noqa: E402
 from e2b_code_interpreter.models import Execution  # noqa: E402
 
 from app.config import settings  # noqa: E402
+from app.utils.mime import get_mime_from_extension, get_artifact_extension as _get_ext  # noqa: E402
 
 logger = logging.getLogger(__name__)
 
@@ -106,7 +98,7 @@ class SandboxService:
             raise ValueError("E2B API key not configured")
 
         try:
-            loop = asyncio.get_event_loop()
+            loop = asyncio.get_running_loop()
             sandbox = await loop.run_in_executor(
                 None, lambda: Sandbox(api_key=self.api_key, timeout=self.max_execution_time)
             )
@@ -151,7 +143,7 @@ class SandboxService:
                 destination_path = f"/home/user/{destination_path}"
 
             # Write file to sandbox
-            loop = asyncio.get_event_loop()
+            loop = asyncio.get_running_loop()
             await loop.run_in_executor(
                 None, lambda: sandbox.files.write(destination_path, file_content)
             )
@@ -188,7 +180,7 @@ class SandboxService:
             timeout = self.max_execution_time
 
         try:
-            loop = asyncio.get_event_loop()
+            loop = asyncio.get_running_loop()
             execution: Execution = await loop.run_in_executor(
                 None, lambda: sandbox.run_code(code, timeout=timeout)
             )
@@ -220,8 +212,13 @@ class SandboxService:
                         )
 
                     if hasattr(result, "html") and result.html:
+                        is_table = "<table" in result.html and "<thead" in result.html
                         artifacts.append(
-                            {"type": "text/html", "data": result.html, "format": "html"}
+                            {
+                                "type": "text/html",
+                                "data": result.html,
+                                "format": "table_html" if is_table else "html",
+                            }
                         )
 
                     if hasattr(result, "json") and result.json:
@@ -288,7 +285,7 @@ class SandboxService:
             SandboxError: If file extraction fails
         """
         try:
-            loop = asyncio.get_event_loop()
+            loop = asyncio.get_running_loop()
             file_content = await loop.run_in_executor(None, lambda: sandbox.files.read(file_path))
 
             logger.info(f"File extracted from sandbox: {file_path}")
@@ -323,15 +320,21 @@ class SandboxService:
         try:
             code = f"import os; print('\\n'.join(os.listdir('{directory}')))"
 
-            loop = asyncio.get_event_loop()
+            loop = asyncio.get_running_loop()
             execution = await loop.run_in_executor(None, lambda: sandbox.run_code(code))
 
             if hasattr(execution, "error") and execution.error:
                 raise SandboxError(f"Failed to list files: {execution.error}")
 
-            files = []
-            if hasattr(execution, "text") and execution.text:
-                files = [f.strip() for f in execution.text.strip().split("\n") if f.strip()]
+            raw_output = ""
+            if hasattr(execution, "logs") and execution.logs:
+                if hasattr(execution.logs, "stdout") and execution.logs.stdout:
+                    raw_output = "\n".join(execution.logs.stdout)
+
+            if not raw_output and hasattr(execution, "text") and execution.text:
+                raw_output = execution.text
+
+            files = [f.strip() for f in raw_output.strip().split("\n") if f.strip()]
 
             logger.info(f"Listed {len(files)} files in {directory}")
             return files
@@ -349,8 +352,8 @@ class SandboxService:
         """
         try:
             if sandbox:
-                loop = asyncio.get_event_loop()
-                await loop.run_in_executor(None, sandbox.close)
+                loop = asyncio.get_running_loop()
+                await loop.run_in_executor(None, sandbox.kill)
                 logger.info("Sandbox closed successfully")
 
                 if self._sandbox == sandbox:
@@ -358,6 +361,45 @@ class SandboxService:
 
         except Exception as e:
             logger.error(f"Error closing sandbox: {str(e)}")
+
+    async def collect_output_files(self, sandbox: Sandbox) -> List[Dict[str, Any]]:
+        """
+        Scan /home/user/outputs/ for files saved by the executed code
+        and return them as artifact dicts.
+        """
+        artifacts: List[Dict[str, Any]] = []
+        output_dir = "/home/user/outputs"
+
+        try:
+            filenames = await self.list_sandbox_files(sandbox, output_dir)
+        except SandboxError:
+            return artifacts
+
+        for fname in filenames:
+            try:
+                file_bytes = await self.extract_file_from_sandbox(sandbox, f"{output_dir}/{fname}")
+                ext = "." + fname.rsplit(".", 1)[-1].lower() if "." in fname else ""
+                mime = get_mime_from_extension(ext)
+                fmt = ext.lstrip(".") or "bin"
+
+                if mime == "image/png":
+                    data = base64.b64encode(file_bytes).decode("utf-8")
+                else:
+                    data = file_bytes.decode("utf-8", errors="replace")
+
+                artifacts.append(
+                    {
+                        "type": mime,
+                        "data": data,
+                        "format": fmt,
+                        "filename": fname,
+                    }
+                )
+                logger.info(f"Collected output file: {fname} ({len(file_bytes)} bytes)")
+            except Exception as e:
+                logger.warning(f"Failed to collect output file {fname}: {e}")
+
+        return artifacts
 
     async def execute_code_with_files(
         self,
@@ -388,7 +430,15 @@ class SandboxService:
                     await self.upload_file_to_sandbox(sandbox, content, filename)
                 logger.info(f"Uploaded {len(files)} files to sandbox")
 
-            return await self.execute_code(sandbox, code, timeout)
+            result = await self.execute_code(sandbox, code, timeout)
+
+            # Collect any files written to /home/user/outputs/
+            output_artifacts = await self.collect_output_files(sandbox)
+            if output_artifacts:
+                result["artifacts"].extend(output_artifacts)
+                logger.info(f"Collected {len(output_artifacts)} file-based artifacts from outputs/")
+
+            return result
 
         finally:
             if sandbox:
@@ -422,27 +472,8 @@ class SandboxService:
         return data
 
     def get_artifact_extension(self, artifact: Dict[str, Any]) -> str:
-        """
-        Get file extension for an artifact based on its type.
-
-        Args:
-            artifact: Artifact dictionary
-
-        Returns:
-            File extension (e.g., 'png', 'svg', 'html')
-        """
-        artifact_format = artifact.get("format", "")
-        if artifact_format:
-            return artifact_format
-
-        # Fallback to type mapping
-        type_to_ext = {
-            "image/png": "png",
-            "image/svg+xml": "svg",
-            "text/html": "html",
-            "application/json": "json",
-        }
-        return type_to_ext.get(artifact.get("type", ""), "txt")
+        """Get file extension for an artifact based on its type."""
+        return _get_ext(artifact.get("type", ""), artifact.get("format", ""))
 
 
 # Create a singleton instance

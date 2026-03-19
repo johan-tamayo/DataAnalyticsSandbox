@@ -1,6 +1,7 @@
 """OpenAI LLM service for code generation"""
 
 import json
+import re
 import httpx
 from typing import AsyncIterator, Dict, List, Any, Optional
 from openai import AsyncOpenAI
@@ -8,14 +9,15 @@ from openai.types.chat import ChatCompletionMessageParam
 
 from app.config import settings
 
+MAX_CONVERSATION_HISTORY = settings.max_conversation_history
+
 
 class LLMService:
     """Service for interacting with OpenAI API to generate data analysis code"""
 
     def __init__(self):
         """Initialize OpenAI client"""
-        # Create httpx client with SSL verification disabled (for development only)
-        http_client = httpx.AsyncClient(verify=False)
+        http_client = httpx.AsyncClient(verify=not settings.disable_ssl_verification)
         self.client = AsyncOpenAI(api_key=settings.openai_api_key, http_client=http_client)
         self.model = settings.openai_model
 
@@ -51,7 +53,7 @@ class LLMService:
             model=self.model,
             messages=messages,
             temperature=0.7,
-            max_tokens=2000,
+            max_completion_tokens=4096,
         )
         return response.choices[0].message.content or ""
 
@@ -63,7 +65,7 @@ class LLMService:
             model=self.model,
             messages=messages,
             temperature=0.7,
-            max_tokens=2000,
+            max_completion_tokens=4096,
             stream=True,
         )
 
@@ -94,9 +96,10 @@ class LLMService:
         system_prompt = self._get_system_prompt(file_context)
         messages.append({"role": "system", "content": system_prompt})
 
-        # Add conversation history (limit to last 10 messages to avoid token limits)
         recent_history = (
-            conversation_history[-10:] if len(conversation_history) > 10 else conversation_history
+            conversation_history[-MAX_CONVERSATION_HISTORY:]
+            if len(conversation_history) > MAX_CONVERSATION_HISTORY
+            else conversation_history
         )
         for msg in recent_history:
             messages.append({"role": msg["role"], "content": msg["content"]})
@@ -129,21 +132,29 @@ Code generation guidelines:
 - Always import necessary libraries at the top
 - Use descriptive variable names
 - Add comments to explain complex operations
-- Save plots to files (PNG/SVG format) instead of showing them
+- Display plots using plt.show() for matplotlib/seaborn -- DO NOT use plt.savefig()
+- For plotly, use fig.show() -- DO NOT write to files
+- Use print() for short text summaries and scalar statistics
+- For displaying dataframes and tables as visual previews, use display(df) (IPython rich display). For large frames, use display(df.head(50))
+- When the user explicitly asks for a CSV file, exportable data, or downloadable data, save ONLY a CSV file: df.to_csv("/home/user/outputs/<descriptive_name>.csv", index=False) and print a confirmation message. Do NOT also call display(df) — the CSV artifact is sufficient. Always create the directory first with `import os; os.makedirs("/home/user/outputs", exist_ok=True)`
+- When the user does NOT ask for a specific file format, use display(df) for table output
 - Handle missing data and edge cases
-- Return meaningful results or summaries
+- Data files are pre-loaded in the sandbox. Use ONLY the exact file paths listed in the "Available Data Files" section below (e.g. /home/user/data.csv). Never invent or modify filenames.
 - Use appropriate statistical methods and visualizations
 
 Output format:
-- Provide executable Python code in a code block
-- Add a brief explanation before the code
-- Mention any assumptions or limitations"""
+- First, write a brief 1-3 sentence explanation of what you will do (NO code here)
+- Then provide ALL executable Python code in a single ```python code block
+- Do NOT repeat or reference the code outside the code block
+- Do NOT add any explanation after the code block
+- Mention assumptions or limitations in the explanation before the code"""
 
-        # Add file context if available
         if file_context and len(file_context) > 0:
             context_section = "\n\n**Available Data Files:**\n"
             for file_info in file_context:
-                context_section += f"\n- **{file_info.get('filename', 'Unknown')}**"
+                fname = file_info.get("filename", "unknown")
+                fpath = file_info.get("file_path", f"/home/user/{fname}")
+                context_section += f"\n- **{fname}** → load with path `{fpath}`"
 
                 metadata = file_info.get("file_metadata", {})
                 if metadata:
@@ -162,43 +173,78 @@ Output format:
                     if "summary_stats" in metadata:
                         context_section += "\n  - Summary statistics available"
 
-            context_section += "\n\nWhen writing code, use these exact filenames and column names. Load data files using pandas with appropriate methods (read_csv, read_excel, etc.)."
+            context_section += (
+                "\n\n**IMPORTANT:** Use ONLY the exact file paths shown above "
+                "(e.g. `/home/user/filename.csv`). Do NOT modify or prefix the filenames."
+            )
 
             base_prompt += context_section
 
         return base_prompt
 
-    async def extract_code_from_response(self, response: str) -> Optional[str]:
+    async def validate_user_prompt(
+        self,
+        user_message: str,
+        file_context: Optional[List[Dict[str, Any]]] = None,
+    ) -> Dict[str, Any]:
         """
-        Extract Python code from LLM response.
+        Pre-flight check: classify whether the user message is a valid
+        data-analysis request for the available files.
 
-        Looks for code blocks marked with ```python or ``` and extracts the code.
-
-        Args:
-            response: Full LLM response text
-
-        Returns:
-            Extracted Python code or None if no code found
+        Returns {"valid": bool, "reason": str}
         """
-        # Try to find code block with python marker
-        if "```python" in response:
-            start = response.find("```python") + 9
-            end = response.find("```", start)
-            if end != -1:
-                return response[start:end].strip()
+        filenames = [
+            f.get("filename", f.get("original_filename", "unknown")) for f in (file_context or [])
+        ]
+        messages: List[ChatCompletionMessageParam] = [
+            {
+                "role": "system",
+                "content": (
+                    "You are a classifier. Determine if the user's message is a valid request "
+                    "for data analysis, visualization, statistics, data manipulation, or a "
+                    "follow-up question about previous analysis results on the provided files. "
+                    'Respond with JSON only: {"valid": true/false, "reason": "..."}\n'
+                    "Return valid=true for any data-related request. "
+                    "Return valid=false only for clearly off-topic requests like weather, jokes, "
+                    "general knowledge, etc."
+                ),
+            },
+            {
+                "role": "user",
+                "content": f"Files available: {json.dumps(filenames)}\n\nUser message: {user_message}",
+            },
+        ]
+        try:
+            response = await self.client.chat.completions.create(
+                model=self.model,
+                messages=messages,
+                temperature=0,
+                max_completion_tokens=150,
+                response_format={"type": "json_object"},
+            )
+            result = json.loads(response.choices[0].message.content or '{"valid": true}')
+            return result
+        except Exception:
+            # On failure, allow the request through
+            return {"valid": True, "reason": ""}
 
-        # Try to find generic code block
-        if "```" in response:
-            start = response.find("```") + 3
-            end = response.find("```", start)
-            if end != -1:
-                code = response[start:end].strip()
-                # Remove language identifier if present at the start
-                if code.startswith("python\n"):
-                    code = code[7:]
-                return code
-
+    def extract_code_from_response(self, response: str) -> Optional[str]:
+        """Extract Python code from the first fenced code block in the LLM response."""
+        match = re.search(r"```(?:python)?\s*\n(.*?)```", response, re.DOTALL)
+        if match:
+            return match.group(1).strip()
         return None
+
+    @staticmethod
+    def strip_code_blocks(response: str) -> str:
+        """Remove fenced code blocks from the response text.
+
+        Used to produce a clean explanation message when code is
+        displayed separately by the CodeOutput component.
+        """
+        stripped = re.sub(r"```[\w]*\n[\s\S]*?```", "", response)
+        stripped = re.sub(r"\n{3,}", "\n\n", stripped)
+        return stripped.strip()
 
     async def generate_error_fix(
         self,
@@ -240,7 +286,7 @@ Please provide corrected code that fixes this error. Explain what was wrong and 
         )
 
         response = await self._complete(messages)
-        code = await self.extract_code_from_response(response)
+        code = self.extract_code_from_response(response)
         return code if code else response
 
     async def generate_code_explanation(self, code: str) -> str:

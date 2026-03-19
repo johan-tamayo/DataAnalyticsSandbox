@@ -598,6 +598,34 @@ export interface components {
       version: string;
     };
     /**
+     * ArtifactNested
+     * @description Artifact data nested inside a code execution response
+     */
+    ArtifactNested: {
+      /** Format: uuid */
+      id: string;
+      artifact_type: components["schemas"]["ArtifactType"];
+      filename: string;
+      blob_url: string;
+      file_size: number;
+      mime_type: string;
+    };
+    /**
+     * CodeExecutionNested
+     * @description Code execution data nested inside a message response
+     */
+    CodeExecutionNested: {
+      /** Format: uuid */
+      id: string;
+      code: string;
+      status: "pending" | "running" | "success" | "failed";
+      stdout?: string | null;
+      stderr?: string | null;
+      error_message?: string | null;
+      execution_time_ms?: number | null;
+      artifacts?: components["schemas"]["ArtifactNested"][];
+    };
+    /**
      * MessageResponse
      * @description Schema for message response
      */
@@ -621,6 +649,8 @@ export interface components {
        * @description Session ID
        */
       session_id: string;
+      /** @description Associated code execution with artifacts */
+      code_execution?: components["schemas"]["CodeExecutionNested"] | null;
       /**
        * Created At
        * Format: date-time

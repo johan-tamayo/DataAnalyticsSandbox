@@ -3,49 +3,36 @@
  */
 import { create } from "zustand";
 import type { components } from "@/types/api";
+import type { Artifact, CodeExecution } from "@/types/artifacts";
 
 type MessageResponse = components["schemas"]["MessageResponse"];
 
-export interface CodeExecution {
-  id: string;
-  code: string;
-  status: "pending" | "running" | "success" | "failed";
-  stdout: string;
-  stderr: string;
-  error?: string;
-  execution_time_ms?: number;
-}
+export type { Artifact, CodeExecution };
 
-export interface Artifact {
-  id: string;
-  type: string;
-  title: string;
-  content_url: string;
+interface ExecutionStatusUpdate {
+  status: CodeExecution["status"];
+  stdout?: string;
+  stderr?: string;
+  error?: string;
+  executionTimeMs?: number;
 }
 
 interface ChatState {
-  // WebSocket connection state
   isConnected: boolean;
   isConnecting: boolean;
   error: string | null;
 
-  // Messages
   messages: MessageResponse[];
   streamingMessage: string;
   isStreaming: boolean;
 
-  // Code executions
   codeExecutions: CodeExecution[];
-
-  // Artifacts
   artifacts: Artifact[];
 
-  // Actions
   setConnected: (connected: boolean) => void;
   setConnecting: (connecting: boolean) => void;
   setError: (error: string | null) => void;
 
-  // Message actions
   setMessages: (messages: MessageResponse[]) => void;
   addMessage: (message: MessageResponse) => void;
   startStreaming: () => void;
@@ -53,24 +40,34 @@ interface ChatState {
   completeStreamingMessage: (messageId: string, content: string) => void;
   clearMessages: () => void;
 
-  // Code execution actions
   addCodeExecution: (execution: CodeExecution) => void;
-  updateExecutionStatus: (
-    executionId: string,
-    status: CodeExecution["status"],
-    stdout?: string,
-    stderr?: string,
-    error?: string,
-    executionTimeMs?: number
-  ) => void;
+  updateExecutionStatus: (executionId: string, update: ExecutionStatusUpdate) => void;
+  setCodeExecutions: (executions: CodeExecution[]) => void;
 
-  // Artifact actions
   addArtifact: (artifact: Artifact) => void;
+  setArtifacts: (artifacts: Artifact[]) => void;
   clearArtifacts: () => void;
+  clearCodeExecutions: () => void;
+}
+
+export function createLocalMessage(
+  role: "user" | "assistant",
+  content: string,
+  sessionId: string,
+  id?: string
+): MessageResponse {
+  const now = new Date().toISOString();
+  return {
+    role,
+    content,
+    id: id ?? crypto.randomUUID(),
+    session_id: sessionId,
+    created_at: now,
+    updated_at: now,
+  };
 }
 
 export const useChatStore = create<ChatState>((set) => ({
-  // Initial state
   isConnected: false,
   isConnecting: false,
   error: null,
@@ -80,12 +77,10 @@ export const useChatStore = create<ChatState>((set) => ({
   codeExecutions: [],
   artifacts: [],
 
-  // Connection actions
   setConnected: (connected) => set({ isConnected: connected }),
   setConnecting: (connecting) => set({ isConnecting: connecting }),
   setError: (error) => set({ error }),
 
-  // Message actions
   setMessages: (messages) => set({ messages }),
   addMessage: (message) =>
     set((state) => ({
@@ -106,43 +101,38 @@ export const useChatStore = create<ChatState>((set) => ({
       streamingMessage: "",
       messages: [
         ...state.messages,
-        {
-          role: "assistant" as const,
-          content,
-          id: messageId,
-          session_id: state.messages[0]?.session_id || "",
-          created_at: new Date().toISOString(),
-          updated_at: new Date().toISOString(),
-        },
+        createLocalMessage("assistant", content, state.messages[0]?.session_id || "", messageId),
       ],
     })),
   clearMessages: () => set({ messages: [], streamingMessage: "", isStreaming: false }),
 
-  // Code execution actions
   addCodeExecution: (execution) =>
     set((state) => ({
       codeExecutions: [...state.codeExecutions, execution],
     })),
-  updateExecutionStatus: (executionId, status, stdout, stderr, error, executionTimeMs) =>
+  updateExecutionStatus: (executionId, update) =>
     set((state) => ({
       codeExecutions: state.codeExecutions.map((exec) =>
         exec.id === executionId
           ? {
               ...exec,
-              status,
-              stdout: stdout ?? exec.stdout,
-              stderr: stderr ?? exec.stderr,
-              error: error ?? exec.error,
-              execution_time_ms: executionTimeMs ?? exec.execution_time_ms,
+              status: update.status,
+              stdout: update.stdout ?? exec.stdout,
+              stderr: update.stderr ?? exec.stderr,
+              error: update.error ?? exec.error,
+              execution_time_ms: update.executionTimeMs ?? exec.execution_time_ms,
             }
           : exec
       ),
     })),
 
-  // Artifact actions
+  setCodeExecutions: (executions) => set({ codeExecutions: executions }),
+
   addArtifact: (artifact) =>
     set((state) => ({
       artifacts: [...state.artifacts, artifact],
     })),
+  setArtifacts: (artifacts) => set({ artifacts }),
   clearArtifacts: () => set({ artifacts: [] }),
+  clearCodeExecutions: () => set({ codeExecutions: [] }),
 }));

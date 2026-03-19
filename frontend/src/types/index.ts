@@ -22,3 +22,6 @@ export type { Session, SessionCreate, CreateSessionInput } from "./session";
 
 // Re-export file types
 export type { UploadedFile } from "./file";
+
+// Re-export artifact types
+export type { ArtifactType, Artifact, CodeExecution } from "./artifacts";

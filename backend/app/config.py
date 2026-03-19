@@ -33,6 +33,8 @@ class Settings(BaseSettings):
     # Limits
     max_file_size_mb: int = 100
     max_execution_time_seconds: int = 60
+    max_conversation_history: int = 10
+    disable_ssl_verification: bool = True
 
     model_config = SettingsConfigDict(
         env_file=".env",

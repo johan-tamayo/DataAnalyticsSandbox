@@ -1,30 +1,76 @@
 "use client";
 
-import { useEffect, useRef } from "react";
+import { useCallback, useMemo } from "react";
 import { useWebSocket } from "@/lib/websocket/hooks";
 import { useChatStore } from "@/lib/store/chat-store";
+import type { Artifact, CodeExecution } from "@/lib/store/chat-store";
 import { MessageList } from "./message-list";
 import { ChatInput } from "./chat-input";
+import { ConnectionStatusBadge } from "./connection-status-badge";
 import { Alert, AlertDescription } from "@/components/ui/alert";
-import { Badge } from "@/components/ui/badge";
-import { AlertCircle, Wifi, WifiOff } from "lucide-react";
+import { AlertCircle } from "lucide-react";
 import { $api } from "@/lib/api/query-client";
 import { useSessionFiles } from "@/hooks/use-files";
-import type { ChatWebSocket } from "@/lib/websocket/client";
+import { useEffect } from "react";
+import type { components } from "@/types/api";
+
+type ApiMessage = components["schemas"]["MessageResponse"];
+
+function extractHistoricalData(messages: ApiMessage[]) {
+  const executions: CodeExecution[] = [];
+  const artifacts: Artifact[] = [];
+
+  for (const msg of messages) {
+    const exec = msg.code_execution;
+    if (!exec) continue;
+
+    executions.push({
+      id: exec.id,
+      code: exec.code,
+      status: exec.status,
+      stdout: exec.stdout ?? "",
+      stderr: exec.stderr ?? "",
+      error: exec.error_message ?? undefined,
+      execution_time_ms: exec.execution_time_ms ?? undefined,
+      messageId: msg.id,
+    });
+
+    for (const art of exec.artifacts ?? []) {
+      artifacts.push({
+        id: art.id,
+        type: art.artifact_type,
+        title: art.filename,
+        contentUrl: art.blob_url,
+        filename: art.filename,
+        fileSize: art.file_size,
+        messageId: msg.id,
+        executionId: exec.id,
+      });
+    }
+  }
+
+  return { executions, artifacts };
+}
 
 interface ChatContainerProps {
   sessionId: string;
 }
 
 export function ChatContainer({ sessionId }: ChatContainerProps) {
-  const wsRef = useRef<ChatWebSocket | null>(null);
+  const {
+    messages,
+    streamingMessage,
+    isStreaming,
+    isConnected,
+    isConnecting,
+    error,
+    setMessages,
+    setCodeExecutions,
+    setArtifacts,
+  } = useChatStore();
 
-  const { messages, streamingMessage, isStreaming, isConnected, isConnecting, error, setMessages } =
-    useChatStore();
+  const { sendMessage, retryExecution } = useWebSocket(sessionId);
 
-  const { connect, sendMessage } = useWebSocket(sessionId);
-
-  // Load message history from API
   const { data: messageHistory } = $api.useQuery("get", "/api/sessions/{session_id}/messages", {
     params: {
       path: { session_id: sessionId },
@@ -33,53 +79,41 @@ export function ChatContainer({ sessionId }: ChatContainerProps) {
 
   const { data: availableFiles } = useSessionFiles(sessionId);
 
-  // Initialize: Load history (only once when data arrives)
+  const historical = useMemo(
+    () => (messageHistory ? extractHistoricalData(messageHistory) : null),
+    [messageHistory]
+  );
+
   useEffect(() => {
-    if (messageHistory) {
+    if (messageHistory && historical) {
       setMessages(messageHistory);
+      setCodeExecutions(historical.executions);
+      setArtifacts(historical.artifacts);
     }
-  }, [messageHistory, setMessages]);
+  }, [messageHistory, historical, setMessages, setCodeExecutions, setArtifacts]);
 
-  // Connect WebSocket
-  useEffect(() => {
-    wsRef.current = connect();
+  const handleSendMessage = useCallback(
+    (content: string, fileIds: string[]) => {
+      sendMessage(content, fileIds);
+    },
+    [sendMessage]
+  );
 
-    return () => {
-      wsRef.current?.disconnect();
-    };
-  }, [sessionId, connect]);
-
-  const handleSendMessage = (content: string, fileIds: string[]) => {
-    sendMessage(wsRef.current, content, fileIds);
-  };
+  const handleRetryExecution = useCallback(
+    (executionId: string) => {
+      retryExecution(executionId);
+    },
+    [retryExecution]
+  );
 
   return (
     <div className="flex flex-col h-full">
-      {/* Connection status */}
       <div className="border-b px-6 py-3 flex items-center justify-between">
         <div className="flex items-center gap-2">
-          {isConnecting && (
-            <Badge variant="secondary" className="gap-1">
-              <WifiOff className="h-3 w-3" />
-              Connecting...
-            </Badge>
-          )}
-          {isConnected && (
-            <Badge variant="default" className="gap-1 bg-green-600">
-              <Wifi className="h-3 w-3" />
-              Connected
-            </Badge>
-          )}
-          {!isConnected && !isConnecting && (
-            <Badge variant="destructive" className="gap-1">
-              <WifiOff className="h-3 w-3" />
-              Disconnected
-            </Badge>
-          )}
+          <ConnectionStatusBadge isConnected={isConnected} isConnecting={isConnecting} />
         </div>
       </div>
 
-      {/* Error display */}
       {error && (
         <div className="px-6 pt-4">
           <Alert variant="destructive">
@@ -89,14 +123,13 @@ export function ChatContainer({ sessionId }: ChatContainerProps) {
         </div>
       )}
 
-      {/* Message list */}
       <MessageList
         messages={messages}
         streamingMessage={streamingMessage}
         isStreaming={isStreaming}
+        onRetryExecution={handleRetryExecution}
       />
 
-      {/* Input area */}
       <div className="border-t p-4">
         <div className="max-w-3xl mx-auto">
           <ChatInput

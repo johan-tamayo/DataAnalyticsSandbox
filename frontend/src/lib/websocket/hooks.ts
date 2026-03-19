@@ -1,12 +1,17 @@
 /**
- * React hooks for WebSocket integration
+ * React hooks for WebSocket integration.
+ *
+ * Encapsulates the full WebSocket lifecycle so consumers never
+ * touch the raw ChatWebSocket instance.
  */
-import { useCallback } from "react";
+import { useCallback, useEffect, useRef } from "react";
 import { ChatWebSocket } from "./client";
-import { useChatStore } from "../store/chat-store";
+import { useChatStore, createLocalMessage } from "../store/chat-store";
 import type { ServerMessage } from "@/types/websocket";
 
 export function useWebSocket(sessionId: string) {
+  const wsRef = useRef<ChatWebSocket | null>(null);
+
   const {
     setConnected,
     setConnecting,
@@ -18,6 +23,8 @@ export function useWebSocket(sessionId: string) {
     addCodeExecution,
     updateExecutionStatus,
     addArtifact,
+    clearArtifacts,
+    clearCodeExecutions,
   } = useChatStore();
 
   const handleMessage = useCallback(
@@ -47,22 +54,33 @@ export function useWebSocket(sessionId: string) {
             status: "pending",
             stdout: "",
             stderr: "",
+            messageId: message.message_id,
           });
           break;
 
         case "execution_status":
-          updateExecutionStatus(
-            message.execution_id,
-            message.status,
-            message.stdout,
-            message.stderr,
-            message.error,
-            message.execution_time_ms
-          );
+          updateExecutionStatus(message.execution_id, {
+            status: message.status,
+            stdout: message.stdout,
+            stderr: message.stderr,
+            error: message.error,
+            executionTimeMs: message.execution_time_ms,
+          });
           break;
 
         case "artifact_created":
-          addArtifact(message.artifact);
+          addArtifact({
+            id: message.artifact.id,
+            type: message.artifact.type,
+            title: message.artifact.title,
+            contentUrl: message.artifact.content_url,
+            messageId: message.message_id,
+            executionId: message.execution_id,
+          });
+          break;
+
+        case "prompt_rejected":
+          setError(message.reason);
           break;
 
         case "error":
@@ -70,11 +88,7 @@ export function useWebSocket(sessionId: string) {
           break;
 
         case "done":
-          // Streaming complete
-          break;
-
         case "pong":
-          // Pong response to ping - connection is alive
           break;
 
         default:
@@ -85,7 +99,6 @@ export function useWebSocket(sessionId: string) {
       setConnected,
       setConnecting,
       setError,
-      addMessage,
       appendToStreamingMessage,
       completeStreamingMessage,
       startStreaming,
@@ -95,8 +108,14 @@ export function useWebSocket(sessionId: string) {
     ]
   );
 
-  const connect = useCallback(() => {
+  // Connect on mount, disconnect on unmount / sessionId change.
+  // handleMessage is included so the WS always uses the latest handler,
+  // though in practice Zustand actions are stable references.
+  useEffect(() => {
+    clearArtifacts();
+    clearCodeExecutions();
     setConnecting(true);
+
     const ws = new ChatWebSocket({
       sessionId,
       onMessage: handleMessage,
@@ -115,26 +134,29 @@ export function useWebSocket(sessionId: string) {
     });
 
     ws.connect();
-    return ws;
-  }, [sessionId, handleMessage, setConnected, setConnecting, setError]);
+    wsRef.current = ws;
+
+    return () => {
+      ws.disconnect();
+      wsRef.current = null;
+    };
+  }, [
+    sessionId,
+    handleMessage,
+    clearArtifacts,
+    clearCodeExecutions,
+    setConnecting,
+    setConnected,
+    setError,
+  ]);
 
   const sendMessage = useCallback(
-    (ws: ChatWebSocket | null, content: string, fileIds: string[] = []) => {
-      if (!ws || !content.trim()) {
-        return;
-      }
+    (content: string, fileIds: string[] = []) => {
+      const ws = wsRef.current;
+      if (!ws || !content.trim()) return;
 
-      // Add user message to store immediately
-      addMessage({
-        role: "user",
-        content,
-        id: crypto.randomUUID(),
-        session_id: sessionId,
-        created_at: new Date().toISOString(),
-        updated_at: new Date().toISOString(),
-      });
+      addMessage(createLocalMessage("user", content, sessionId));
 
-      // Send to server with file context
       ws.send({
         type: "user_message",
         content,
@@ -144,8 +166,14 @@ export function useWebSocket(sessionId: string) {
     [sessionId, addMessage]
   );
 
-  return {
-    connect,
-    sendMessage,
-  };
+  const retryExecution = useCallback((executionId: string) => {
+    const ws = wsRef.current;
+    if (!ws) return;
+    ws.send({
+      type: "retry_execution",
+      execution_id: executionId,
+    });
+  }, []);
+
+  return { sendMessage, retryExecution };
 }

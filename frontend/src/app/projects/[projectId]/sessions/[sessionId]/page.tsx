@@ -8,6 +8,7 @@ import { ArrowLeft } from "lucide-react";
 import { $api } from "@/lib/api/query-client";
 import { ChatContainer } from "@/components/chat/chat-container";
 import { FileManager } from "@/components/files";
+import { ArtifactGallery } from "@/components/artifacts";
 
 interface SessionPageProps {
   params: Promise<{
@@ -48,7 +49,12 @@ export default function SessionPage({ params }: SessionPageProps) {
           href: `/projects/${projectId}/sessions/${sessionId}`,
         },
       ]}
-      rightPanel={<FileManager sessionId={sessionId} />}
+      rightPanel={
+        <div className="flex flex-col gap-4 p-4">
+          <FileManager sessionId={sessionId} />
+          <ArtifactGallery sessionId={sessionId} />
+        </div>
+      }
       rightPanelWidth="lg"
     >
       <div className="h-full">

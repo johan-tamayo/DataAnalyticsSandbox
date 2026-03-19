@@ -1,53 +1,64 @@
 "use client";
 
+import { useState } from "react";
 import { Card } from "@/components/ui/card";
-import { Download, Image as ImageIcon, Table, FileCode } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import type { Artifact } from "@/lib/store/chat-store";
+import { Badge } from "@/components/ui/badge";
+import { Download, Maximize2 } from "lucide-react";
+import { ArtifactRenderer } from "./artifact-renderer";
+import { ArtifactDetailDialog } from "./artifact-detail-dialog";
+import { getArtifactIcon, getArtifactLabel, hasPreview } from "./artifact-utils";
+import type { Artifact } from "@/types/artifacts";
 
 interface ArtifactViewerProps {
   artifact: Artifact;
 }
 
 export function ArtifactViewer({ artifact }: ArtifactViewerProps) {
-  const handleDownload = () => {
-    window.open(artifact.content_url, "_blank");
-  };
-
-  const canPreview = ["png", "svg", "jpg", "jpeg", "gif"].includes(artifact.type.toLowerCase());
-
-  const renderIcon = () => {
-    if (artifact.type.includes("image") || artifact.type === "png" || artifact.type === "svg") {
-      return <ImageIcon className="h-5 w-5 text-primary" />;
-    }
-    if (artifact.type === "table" || artifact.type === "csv") {
-      return <Table className="h-5 w-5 text-primary" />;
-    }
-    return <FileCode className="h-5 w-5 text-primary" />;
-  };
+  const [dialogOpen, setDialogOpen] = useState(false);
+  const showPreview = hasPreview(artifact.type);
 
   return (
-    <Card className="my-4 p-4">
-      <div className="flex items-start justify-between mb-3">
-        <div className="flex items-center gap-2">
-          {renderIcon()}
-          <div>
-            <div className="font-semibold">{artifact.title}</div>
-            <div className="text-xs text-muted-foreground">{artifact.type.toUpperCase()}</div>
+    <>
+      <Card className="my-4 p-4">
+        <div className="flex items-start justify-between">
+          <div className="flex items-center gap-3">
+            <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-primary/10">
+              {getArtifactIcon(artifact.type, "md", "text-primary")}
+            </div>
+            <div>
+              <div className="font-semibold text-sm">{artifact.title}</div>
+              <Badge variant="secondary" className="mt-1 text-xs">
+                {getArtifactLabel(artifact.type)}
+              </Badge>
+            </div>
+          </div>
+          <div className="flex items-center gap-1">
+            {showPreview && (
+              <Button
+                size="icon-sm"
+                variant="ghost"
+                onClick={() => setDialogOpen(true)}
+                title="Expand"
+              >
+                <Maximize2 className="h-4 w-4" />
+              </Button>
+            )}
+            <Button
+              size="icon-sm"
+              variant="ghost"
+              onClick={() => window.open(artifact.contentUrl, "_blank")}
+              title="Download"
+            >
+              <Download className="h-4 w-4" />
+            </Button>
           </div>
         </div>
-        <Button size="sm" variant="outline" onClick={handleDownload}>
-          <Download className="h-4 w-4 mr-1" />
-          Download
-        </Button>
-      </div>
 
-      {canPreview && (
-        <div className="mt-4 border rounded-lg overflow-hidden bg-muted/30">
-          {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img src={artifact.content_url} alt={artifact.title} className="w-full h-auto" />
-        </div>
-      )}
-    </Card>
+        {showPreview && <ArtifactRenderer artifact={artifact} mode="inline" className="mt-3" />}
+      </Card>
+
+      <ArtifactDetailDialog artifact={artifact} open={dialogOpen} onOpenChange={setDialogOpen} />
+    </>
   );
 }
