@@ -184,7 +184,7 @@ export function VersionCompareDialog({
                   );
                 })}
 
-                {comparison?.version_1 && comparison?.version_2 && (
+                {!!comparison?.version_1 && !!comparison?.version_2 && (
                   <div className="text-[11px] text-muted-foreground mt-2 flex justify-between">
                     <span>
                       {(comparison.version_1 as { name: string }).name} (

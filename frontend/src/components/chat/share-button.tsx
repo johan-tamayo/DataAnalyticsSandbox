@@ -31,22 +31,24 @@ export function ShareButton({ sessionId, messageId }: ShareButtonProps) {
   return (
     <TooltipProvider>
       <Tooltip>
-        <TooltipTrigger asChild>
-          <Button
-            variant="ghost"
-            size="icon"
-            className="h-7 w-7 text-muted-foreground hover:text-foreground opacity-0 group-hover:opacity-100 transition-opacity"
-            onClick={handleShare}
-            disabled={isPending}
-          >
-            {isPending ? (
-              <Loader2 className="h-3.5 w-3.5 animate-spin" />
-            ) : copied ? (
-              <Check className="h-3.5 w-3.5 text-green-500" />
-            ) : (
-              <Share2 className="h-3.5 w-3.5" />
-            )}
-          </Button>
+        <TooltipTrigger
+          render={
+            <Button
+              variant="ghost"
+              size="icon"
+              className="h-7 w-7 text-muted-foreground hover:text-foreground opacity-0 group-hover:opacity-100 transition-opacity"
+              onClick={handleShare}
+              disabled={isPending}
+            />
+          }
+        >
+          {isPending ? (
+            <Loader2 className="h-3.5 w-3.5 animate-spin" />
+          ) : copied ? (
+            <Check className="h-3.5 w-3.5 text-green-500" />
+          ) : (
+            <Share2 className="h-3.5 w-3.5" />
+          )}
         </TooltipTrigger>
         <TooltipContent side="top">
           <p>Share conversation up to here</p>

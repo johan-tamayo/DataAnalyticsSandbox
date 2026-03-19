@@ -28,4 +28,4 @@ export const queryClient = new QueryClient({
  *   const { data } = $api.useQuery("get", "/api/projects");
  *   const mutation = $api.useMutation("post", "/api/projects");
  */
-export const $api = createClient(apiClient, queryClient);
+export const $api = createClient(apiClient);
