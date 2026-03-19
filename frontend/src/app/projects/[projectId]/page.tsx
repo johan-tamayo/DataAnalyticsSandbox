@@ -1,8 +1,15 @@
-import { notFound } from "next/navigation";
+"use client";
+
+import * as React from "react";
+import { useRouter } from "next/navigation";
 import { AppLayout } from "@/components/layout";
-import type { BreadcrumbItem } from "@/components/layout";
 import { Button } from "@/components/ui/button";
-import { Plus } from "lucide-react";
+import { Card, CardHeader, CardContent } from "@/components/ui/card";
+import { Skeleton } from "@/components/ui/skeleton";
+import { ConfirmDialog } from "@/components/ui/confirm-dialog";
+import { SessionCard, SessionFormDialog } from "@/components/projects";
+import { useProject, useSessions, useSessionMutations } from "@/hooks";
+import { Plus, MessageSquare, ArrowLeft } from "lucide-react";
 
 interface ProjectPageProps {
   params: Promise<{
@@ -10,37 +17,144 @@ interface ProjectPageProps {
   }>;
 }
 
-export default async function ProjectPage({ params }: ProjectPageProps) {
-  const { projectId } = await params;
+export default function ProjectPage({ params }: ProjectPageProps) {
+  const router = useRouter();
+  const { projectId } = React.use(params);
+  const [createDialogOpen, setCreateDialogOpen] = React.useState(false);
+  const [deletingSessionId, setDeletingSessionId] = React.useState<string | null>(null);
 
-  // Validate projectId format (UUID)
-  const uuidRegex = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-  if (!uuidRegex.test(projectId)) {
-    notFound();
-  }
+  const { data: project, isLoading: projectLoading, error: projectError } = useProject(projectId);
+  const {
+    data: sessions,
+    isLoading: sessionsLoading,
+    error: sessionsError,
+  } = useSessions(projectId);
+  const { createSession, deleteSession, isCreating } = useSessionMutations();
 
-  const breadcrumbItems: BreadcrumbItem[] = [
-    { label: "Projects", href: "/" },
-    { label: "Project Details", current: true },
-  ];
+  const handleCreateSession = (data: { name: string; description: string }) => {
+    createSession({
+      projectId,
+      name: data.name,
+      description: data.description || null,
+      onSuccess: (sessionId) => {
+        router.push(`/projects/${projectId}/sessions/${sessionId}`);
+      },
+    });
+    setCreateDialogOpen(false);
+  };
+
+  const handleDeleteSession = (sessionId: string) => {
+    setDeletingSessionId(sessionId);
+  };
+
+  const confirmDeleteSession = () => {
+    if (deletingSessionId) {
+      deleteSession(deletingSessionId);
+    }
+  };
+
+  const isLoading = projectLoading || sessionsLoading;
+  const error = projectError || sessionsError;
 
   return (
     <AppLayout
-      headerTitle="Project Details"
-      headerDescription={`Project ID: ${projectId}`}
-      breadcrumbItems={breadcrumbItems}
+      headerTitle={projectLoading ? "Loading..." : project?.name || "Project"}
+      headerDescription={project?.description || undefined}
       headerActions={
-        <Button>
-          <Plus className="h-4 w-4 mr-2" />
-          New Session
-        </Button>
+        <>
+          <Button variant="outline" onClick={() => router.push("/")}>
+            <ArrowLeft className="h-4 w-4 mr-2" />
+            Back to Projects
+          </Button>
+          <Button onClick={() => setCreateDialogOpen(true)}>
+            <Plus className="h-4 w-4 mr-2" />
+            New Session
+          </Button>
+        </>
       }
+      breadcrumbItems={[
+        { label: "Projects", href: "/" },
+        { label: project?.name || "Loading...", href: `/projects/${projectId}` },
+      ]}
     >
       <div className="container px-6 py-8">
-        <div className="text-center py-12">
-          <p className="text-muted-foreground">Session list will be implemented here</p>
-        </div>
+        {/* Loading State */}
+        {isLoading && (
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+            {[1, 2, 3].map((i) => (
+              <Card key={i}>
+                <CardHeader>
+                  <Skeleton className="h-6 w-3/4" />
+                  <Skeleton className="h-4 w-full mt-2" />
+                </CardHeader>
+                <CardContent>
+                  <Skeleton className="h-4 w-1/2" />
+                </CardContent>
+              </Card>
+            ))}
+          </div>
+        )}
+
+        {/* Error State */}
+        {error && (
+          <div className="text-center py-12">
+            <p className="text-destructive">
+              Failed to load data: {error.message || "Unknown error"}
+            </p>
+            <Button onClick={() => window.location.reload()} variant="outline" className="mt-4">
+              Retry
+            </Button>
+          </div>
+        )}
+
+        {/* Empty State */}
+        {!isLoading && !error && sessions && sessions.length === 0 && (
+          <div className="text-center py-12">
+            <MessageSquare className="h-12 w-12 mx-auto text-muted-foreground mb-4" />
+            <h3 className="text-lg font-semibold mb-2">No sessions yet</h3>
+            <p className="text-muted-foreground mb-4">
+              Create your first session to start analyzing data.
+            </p>
+            <Button onClick={() => setCreateDialogOpen(true)}>
+              <Plus className="h-4 w-4 mr-2" />
+              Create Session
+            </Button>
+          </div>
+        )}
+
+        {/* Sessions Grid */}
+        {!isLoading && !error && sessions && sessions.length > 0 && (
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+            {sessions.map((session) => (
+              <SessionCard
+                key={session.id}
+                session={session}
+                projectId={projectId}
+                onDelete={handleDeleteSession}
+              />
+            ))}
+          </div>
+        )}
       </div>
+
+      {/* Create Session Dialog */}
+      <SessionFormDialog
+        open={createDialogOpen}
+        onOpenChange={setCreateDialogOpen}
+        onSubmit={handleCreateSession}
+        isSubmitting={isCreating}
+      />
+
+      {/* Delete Session Confirmation */}
+      <ConfirmDialog
+        open={deletingSessionId !== null}
+        onOpenChange={(open) => !open && setDeletingSessionId(null)}
+        title="Delete Session"
+        description="Are you sure you want to delete this session? This will permanently delete all associated messages, files, and artifacts. This action cannot be undone."
+        confirmLabel="Delete Session"
+        onConfirm={confirmDeleteSession}
+        variant="destructive"
+      />
     </AppLayout>
   );
 }

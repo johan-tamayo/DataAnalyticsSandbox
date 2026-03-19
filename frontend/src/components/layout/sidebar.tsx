@@ -7,7 +7,7 @@ import { cn } from "@/lib/utils";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { Separator } from "@/components/ui/separator";
-import { Home, FolderOpen, MessageSquare, Settings, ChevronLeft, Plus } from "lucide-react";
+import { Home, MessageSquare, Settings, ChevronLeft } from "lucide-react";
 
 interface SidebarProps {
   className?: string;
@@ -30,12 +30,6 @@ export function Sidebar({ className, onCollapse }: SidebarProps) {
       href: "/",
       icon: Home,
       active: pathname === "/",
-    },
-    {
-      name: "Projects",
-      href: "/projects",
-      icon: FolderOpen,
-      active: pathname.startsWith("/projects"),
     },
   ];
 
@@ -90,11 +84,8 @@ export function Sidebar({ className, onCollapse }: SidebarProps) {
             <Separator className="my-4" />
 
             <div className="space-y-2">
-              <div className="flex items-center justify-between px-2">
+              <div className="px-2">
                 <h3 className="text-sm font-semibold text-muted-foreground">Recent Projects</h3>
-                <Button variant="ghost" size="icon-xs">
-                  <Plus className="h-4 w-4" />
-                </Button>
               </div>
               <div className="space-y-1">
                 <p className="px-2 py-2 text-xs text-muted-foreground">No recent projects</p>
