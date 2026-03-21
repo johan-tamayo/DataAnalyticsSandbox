@@ -4,6 +4,8 @@ A language-based data science platform by **GenBio.AI**. Users interact with an 
 
 ## Features
 
+https://www.loom.com/share/8bcc8193b4f645649385b6696025eb3c
+
 - **Project & Session Management** — CRUD for projects; multiple sessions per project with isolated files, messages, and artifacts
 - **AI Chat & Code Execution** — Natural language requests → LLM-generated Python code → executed in an isolated E2B sandbox → results streamed back via WebSocket
 - **Prompt & Code Validation** — Off-topic prompts are rejected; generated code is checked for dangerous operations (AST-based) before execution
@@ -187,7 +189,7 @@ gcloud run deploy analytics-sandbox-frontend --image us-central1-docker.pkg.dev/
 
 - **Authentication & User Management** — User registration, login (OAuth / JWT), and role-based access control
 - **Message Queue for Concurrent Requests** — Message broker (Redis / RabbitMQ / Cloud Tasks) for sandbox execution, enabling horizontal scaling
-- **Enhanced Shared Session Collaboration** — Continue chatting on a shared session directly with real-time multi-user presence
+- **Enhanced Shared Session Collaboration** — While users continue chatting on the shared session, the project/session management should be enhanced
 - **Multi-LLM Provider Support & API Key Management** — Settings page to manage API keys and switch between providers (OpenAI, Anthropic, Gemini, open-source models)
 - **Frontend Testing** — Unit tests (Vitest / React Testing Library) and end-to-end tests (Playwright / Cypress)
 - **LLM Response Streaming** — Token-by-token streaming to the client for lower perceived latency
