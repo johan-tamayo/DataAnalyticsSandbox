@@ -16,7 +16,7 @@ async def test_health_check():
     assert resp.status_code == 200
     data = resp.json()
     assert data["status"] == "healthy"
-    assert data["service"] == "AIDO Backend API"
+    assert data["service"] == "DataAnalyticsSandbox API"
     assert data["version"] == "0.1.0"
     assert "timestamp" in data
 

@@ -1,4 +1,4 @@
-"""Shared test fixtures for the AIDO backend test suite."""
+"""Shared test fixtures for the DataAnalyticsSandbox backend test suite."""
 
 import pytest
 from unittest.mock import AsyncMock, MagicMock

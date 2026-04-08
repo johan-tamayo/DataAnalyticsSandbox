@@ -1,10 +1,8 @@
-# AIDO Experiment Sandbox
+# DataAnalyticsSandbox
 
-A language-based data science platform by **GenBio.AI**. Users interact with an AI assistant through a chat interface to perform data analysis — the assistant generates and executes Python code in a secure sandbox, producing visualizations, tables, and downloadable artifacts in real time.
+A language-based data science platform. Users interact with an AI assistant through a chat interface to perform data analysis — the assistant generates and executes Python code in a secure sandbox, producing visualizations, tables, and downloadable artifacts in real time.
 
 ## Features
-
-https://www.loom.com/share/8bcc8193b4f645649385b6696025eb3c
 
 - **Project & Session Management** — CRUD for projects; multiple sessions per project with isolated files, messages, and artifacts
 - **AI Chat & Code Execution** — Natural language requests → LLM-generated Python code → executed in an isolated E2B sandbox → results streamed back via WebSocket
@@ -49,7 +47,7 @@ https://www.loom.com/share/8bcc8193b4f645649385b6696025eb3c
 ## Project Structure
 
 ```
-AIDOExperimentSandbox/
+DataAnalyticsSandbox/
 ├── frontend/                # Next.js application
 │   ├── src/
 │   │   ├── app/             # Pages (App Router)
@@ -89,7 +87,7 @@ AIDOExperimentSandbox/
 
 ```bash
 git clone git@github.com:andyvalencia1105/AnalyticsSandbox.git
-cd AIDOExperimentSandbox
+cd DataAnalyticsSandbox
 npm install
 ```
 
@@ -106,7 +104,7 @@ Edit `.env` with your credentials:
 
 | Variable            | Description                                                                                     |
 | ------------------- | ----------------------------------------------------------------------------------------------- |
-| `DATABASE_URL`      | PostgreSQL connection string (default: `postgresql://postgres:postgres@localhost:5432/aido_db`) |
+| `DATABASE_URL`      | PostgreSQL connection string (default: `postgresql://postgres:postgres@localhost:5432/dataanalytics_sandbox`) |
 | `OPENAI_API_KEY`    | OpenAI API key                                                                                  |
 | `E2B_API_KEY`       | E2B sandbox API key                                                                             |
 | `VERCEL_BLOB_TOKEN` | Vercel Blob storage token                                                                       |

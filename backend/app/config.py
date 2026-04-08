@@ -7,7 +7,7 @@ class Settings(BaseSettings):
     """Application settings"""
 
     # Application
-    app_name: str = "AIDO Backend API"
+    app_name: str = "DataAnalyticsSandbox API"
     app_version: str = "0.1.0"
     debug: bool = True
 
@@ -18,7 +18,7 @@ class Settings(BaseSettings):
     cors_origins: list[str] = ["http://localhost:3000", "http://localhost:5173"]
 
     # Database
-    database_url: str = "postgresql://postgres:postgres@localhost:5432/aido_db"
+    database_url: str = "postgresql://postgres:postgres@localhost:5432/dataanalytics_sandbox"
 
     # OpenAI
     openai_api_key: str = ""

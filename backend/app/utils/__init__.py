@@ -1,7 +1,7 @@
-"""Utility modules for the AIDO backend"""
+"""Utility modules for the DataAnalyticsSandbox backend"""
 
 from app.utils.exceptions import (
-    AIDOException,
+    AppException,
     StorageException,
     SandboxException,
     LLMException,
@@ -13,7 +13,7 @@ from app.utils.file_parser import FileParser, parse_file, extract_file_schema
 from app.utils.code_validator import CodeValidator, validate_code, is_safe_code
 
 __all__ = [
-    "AIDOException",
+    "AppException",
     "StorageException",
     "SandboxException",
     "LLMException",

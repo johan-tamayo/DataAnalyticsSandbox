@@ -16,7 +16,7 @@ const geistMono = Geist_Mono({
 });
 
 export const metadata: Metadata = {
-  title: "AIDO Experiment Sandbox",
+  title: "DataAnalyticsSandbox",
   description: "Chat-based interface for data analysis",
 };
 

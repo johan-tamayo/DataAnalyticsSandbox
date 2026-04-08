@@ -1,7 +1,7 @@
 [tool.poetry]
-name = "aido-backend"
+name = "data-analytics-backend"
 version = "0.1.0"
-description = "AIDO Experiment Sandbox Backend API"
+description = "DataAnalyticsSandbox backend API"
 authors = ["GenBio.AI"]
 readme = "README.md"
 packages = [{include = "app"}]

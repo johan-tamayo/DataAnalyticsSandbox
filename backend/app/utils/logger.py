@@ -1,4 +1,4 @@
-"""Structured logging configuration for AIDO backend"""
+"""Structured logging configuration for the DataAnalyticsSandbox backend"""
 
 import logging
 import sys

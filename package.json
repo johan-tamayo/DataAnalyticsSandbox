@@ -1,8 +1,8 @@
 {
-  "name": "aido-experiment-sandbox",
+  "name": "data-analytics-sandbox",
   "version": "0.1.0",
   "private": true,
-  "description": "AIDO Experiment Sandbox - Monorepo with backend and frontend",
+  "description": "DataAnalyticsSandbox — monorepo with backend and frontend",
   "scripts": {
     "prepare": "husky",
     "lint:backend": "cd backend && poetry run black . && poetry run ruff check --fix .",

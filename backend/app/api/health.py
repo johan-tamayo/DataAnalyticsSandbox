@@ -27,6 +27,6 @@ async def health_check() -> HealthResponse:
     return HealthResponse(
         status="healthy",
         timestamp=datetime.utcnow(),
-        service="AIDO Backend API",
+        service="DataAnalyticsSandbox API",
         version="0.1.0",
     )

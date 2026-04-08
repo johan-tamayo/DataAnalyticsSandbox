@@ -219,7 +219,7 @@ export default function SharedPage({ params }: SharedPageProps) {
         {/* Footer */}
         <div className="mt-12 pt-6 border-t text-center">
           <p className="text-xs text-muted-foreground">
-            Shared from AIDO Experiment Sandbox &middot;{" "}
+            Shared from DataAnalyticsSandbox &middot;{" "}
             {format(new Date(share.created_at), "MMM d, yyyy 'at' h:mm a")}
           </p>
         </div>
